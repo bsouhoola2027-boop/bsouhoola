@@ -1,0 +1,32 @@
+{
+  "name": "B.souHoolA – بسهولة",
+  "short_name": "بسهولة",
+  "description": "الصعب بقى بسهولة – خليها علينا. منصة خدمات متكاملة.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0057D6",
+  "icons": [
+    {
+      "src": "/assets/brand/app_icon_192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/brand/app_icon_512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/brand/app_icon_1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

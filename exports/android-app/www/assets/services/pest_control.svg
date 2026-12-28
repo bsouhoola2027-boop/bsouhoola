@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 225" width="360" height="225">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ECFDF3"/>
+      <stop offset="100%" stop-color="#D3F4DE"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#073486" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+  <rect width="360" height="225" fill="url(#bg)"/>
+  <circle cx="180" cy="96" r="118" fill="url(#glow)"/>
+  <ellipse cx="180" cy="192" rx="96" ry="12" fill="#073486" opacity="0.10"/>
+  <g opacity="0.22" fill="#0B8F20">
+    <circle cx="38" cy="36" r="18"/>
+    <circle cx="328" cy="178" r="26"/>
+  </g>
+  <g filter="url(#sh)">
+      <path d="M180 30 L262 60 V116 C262 156 226 184 180 198 C134 184 98 156 98 116 V60 Z" fill="#0B8F20" stroke="#073486" stroke-width="5"/>
+      <path d="M180 48 L242 70 V114 C242 144 216 166 180 178 C144 166 118 144 118 114 V70 Z" fill="#FFFFFF"/>
+      <path d="M152 114 L172 134 L212 90" stroke="#0B8F20" stroke-width="12" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+</svg>

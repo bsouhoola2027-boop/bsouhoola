@@ -1,0 +1,8 @@
+# انسخ هذا الملف باسم key.properties داخل مجلد android/ (ولا ترفعه إلى Git أبداً)
+# أنشئ مفتاح التوقيع الحقيقي بالأمر:
+# keytool -genkey -v -keystore android/bsouhoola-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias bsouhoola
+
+storeFile=bsouhoola-release.jks
+storePassword=REPLACE_WITH_YOUR_STORE_PASSWORD
+keyAlias=bsouhoola
+keyPassword=REPLACE_WITH_YOUR_KEY_PASSWORD

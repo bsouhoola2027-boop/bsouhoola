@@ -1,0 +1,6 @@
+{
+  "name": "B.souHoolA – بسهولة",
+  "description": "الصعب بقى بسهولة – خليها علينا. منصة خدمات متكاملة تربط العملاء بمقدمي الخدمة ومحلات قطع الغيار مع لوحة تحكم إدارية وتطبيق Android موحد.",
+  "requestFramePermissions": ["camera", "microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

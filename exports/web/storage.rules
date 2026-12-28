@@ -1,0 +1,60 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'bsouhoola2027@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    // Order attachments: images (<= 10 MB), audio (<= 15 MB), single 5-10s video (<= 40 MB)
+    match /orders/{clientId}/{orderId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && (
+        request.auth.uid == clientId || isAdmin()
+      ) && (
+        (request.resource.contentType.matches('image/.*') && request.resource.size <= 10 * 1024 * 1024) ||
+        (request.resource.contentType.matches('audio/.*') && request.resource.size <= 15 * 1024 * 1024) ||
+        (request.resource.contentType.matches('video/.*') && request.resource.size <= 40 * 1024 * 1024)
+      );
+      allow delete: if isSignedIn() && (request.auth.uid == clientId || isAdmin());
+    }
+
+    // Provider KYC documents (National ID front/back images <= 10 MB, verification video <= 40 MB)
+    match /providers/{uid}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isSignedIn() && request.auth.uid == uid && (
+        (request.resource.contentType.matches('image/.*') && request.resource.size <= 10 * 1024 * 1024) ||
+        (request.resource.contentType.matches('video/.*') && request.resource.size <= 40 * 1024 * 1024)
+      );
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+    }
+
+    // Dynamic service category images (managed by Admin, public read)
+    match /services/{serviceId}/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+        request.resource.contentType.matches('image/.*') &&
+        request.resource.size <= 5 * 1024 * 1024;
+      allow delete: if isAdmin();
+    }
+
+    // Dynamic banner advertisement images (managed by Admin, public read)
+    match /advertisements/{adId}/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() &&
+        request.resource.contentType.matches('image/.*') &&
+        request.resource.size() <= 5 * 1024 * 1024;
+      allow delete: if isAdmin();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

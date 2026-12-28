@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cairo", "Tajawal", sans-serif;
+  --font-body: "Tajawal", "Cairo", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-vanilla-50: #FDFBF7;
+  --color-vanilla-100: #FAF6EE;
+  --color-vanilla-200: #F3ECDD;
+  --color-vanilla-300: #E8DEC8;
+  --color-vanilla-400: #D8CBB0;
+
+  --color-stonegray-100: #F2F1EE;
+  --color-stonegray-200: #E5E2DC;
+  --color-stonegray-300: #D0CCC4;
+  --color-stonegray-400: #9E9B93;
+  --color-stonegray-500: #6E6D68;
+  --color-stonegray-600: #50514E;
+  --color-stonegray-700: #3A3D3F;
+  --color-stonegray-800: #2A2D2F;
+  --color-stonegray-900: #1D1F21;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  direction: rtl;
+  font-family: var(--font-body);
+  background-color: #FAF6EE;
+  color: #26292B;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  overflow-x: hidden;
+  background-color: #FAF6EE;
+  color: #26292B;
+  font-family: var(--font-body);
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F3ECDD;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #C7C2B7;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9E9B93;
+}

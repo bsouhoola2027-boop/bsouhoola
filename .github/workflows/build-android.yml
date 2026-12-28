@@ -1,0 +1,180 @@
+name: Build B.souHooLA Android Release APK & AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Android versionCode (integer, e.g. 1)'
+        required: false
+        default: '1'
+      version_name:
+        description: 'Android versionName (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+  push:
+    branches: [ main ]
+    paths:
+      - 'exports/android-app/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - '.github/workflows/build-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK (API 35)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Build latest web bundle and copy into Android www/
+        run: |
+          if [ -f "package.json" ] && [ -d "src" ]; then
+            npm install --legacy-peer-deps --no-audit --no-fund
+            npm run build
+            rm -rf exports/android-app/www
+            cp -r dist exports/android-app/www
+          fi
+
+      - name: Install Capacitor 7 dependencies & sync Android project
+        working-directory: exports/android-app
+        run: |
+          npm install --no-audit --no-fund
+          npx cap sync android
+          npx cap doctor
+
+      - name: Configure Firebase google-services.json (from GitHub Secret)
+        working-directory: exports/android-app
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json
+            echo "FCM_STATUS=CONFIGURED" >> "$GITHUB_ENV"
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON secret is not set; native FCM push plugin will be skipped until added."
+            echo "FCM_STATUS=MISSING_SECRET" >> "$GITHUB_ENV"
+          fi
+
+      - name: Configure Release Signing (from GitHub Secrets)
+        working-directory: exports/android-app
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > android/bsouhoola-release.jks
+            {
+              echo "storeFile=bsouhoola-release.jks"
+              echo "storePassword=$STORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > android/key.properties
+            echo "SIGNING_STATUS=SIGNED" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Release keystore secrets are missing. Building installable debug APK + unsigned release APK/AAB."
+            echo "SIGNING_STATUS=UNSIGNED" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Android APK & AAB with Gradle 8.11.1
+        working-directory: exports/android-app/android
+        env:
+          VER_CODE: ${{ github.event.inputs.version_code || '1' }}
+          VER_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
+        run: |
+          chmod +x ./gradlew
+          if [ "$SIGNING_STATUS" = "SIGNED" ]; then
+            ./gradlew assembleRelease bundleRelease -PversionCode="$VER_CODE" -PversionName="$VER_NAME" --no-daemon --stacktrace
+          else
+            ./gradlew assembleDebug assembleRelease bundleRelease -PversionCode="$VER_CODE" -PversionName="$VER_NAME" --no-daemon --stacktrace
+          fi
+
+      - name: Verify signatures, collect outputs, and write Job Summary
+        working-directory: exports/android-app
+        run: |
+          mkdir -p build
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+
+          echo "## B.souHooLA Android Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Package ID:** \`com.bsouhoola.app\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Firebase \`google-services.json\`:** \`$FCM_STATUS\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Release Signing:** \`$SIGNING_STATUS\`" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$SIGNING_STATUS" = "SIGNED" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk build/bsouhoola-release.apk
+            cp android/app/build/outputs/bundle/release/app-release.aab build/bsouhoola-release.aab
+            "$APKSIGNER" verify --print-certs build/bsouhoola-release.apk
+            jarsigner -verify build/bsouhoola-release.aab
+            echo "### Artifacts (Signed & Ready)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk build/bsouhoola-debug.apk
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk build/bsouhoola-release-unsigned.apk
+            cp android/app/build/outputs/bundle/release/app-release.aab build/bsouhoola-release-unsigned.aab
+            echo "### Artifacts (Unsigned — Add 4 Signing Secrets for Google Play)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          echo "| File | Size | SHA-256 |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for f in build/*.apk build/*.aab; do
+            [ -f "$f" ] || continue
+            SZ=$(du -h "$f" | cut -f1)
+            SHA=$(sha256sum "$f" | cut -d' ' -f1)
+            echo "| \`$(basename "$f")\` | $SZ | \`$SHA\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload Signed Release APK
+        if: env.SIGNING_STATUS == 'SIGNED'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-release-apk
+          path: exports/android-app/build/bsouhoola-release.apk
+          retention-days: 30
+
+      - name: Upload Signed Release AAB (Google Play Ready)
+        if: env.SIGNING_STATUS == 'SIGNED'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-release-aab
+          path: exports/android-app/build/bsouhoola-release.aab
+          retention-days: 30
+
+      - name: Upload Installable Debug APK (Testing)
+        if: env.SIGNING_STATUS != 'SIGNED'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-debug-apk-installable
+          path: exports/android-app/build/bsouhoola-debug.apk
+          retention-days: 30
+
+      - name: Upload Unsigned Release APK & AAB
+        if: env.SIGNING_STATUS != 'SIGNED'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-release-unsigned
+          path: |
+            exports/android-app/build/bsouhoola-release-unsigned.apk
+            exports/android-app/build/bsouhoola-release-unsigned.aab
+          retention-days: 30

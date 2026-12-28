@@ -1,0 +1,27 @@
+{
+  "name": "bsouhoola-android-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "B.souHoolA – بسهولة Android App (Capacitor wrapper using the real production web bundle)",
+  "scripts": {
+    "cap:sync": "npx cap sync android",
+    "cap:open": "npx cap open android",
+    "android:debug-apk": "cd android && ./gradlew assembleDebug",
+    "android:release-aab": "cd android && ./gradlew bundleRelease",
+    "android:release-apk": "cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/camera": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/geolocation": "^7.0.0",
+    "@capacitor/push-notifications": "^7.0.0",
+    "@capacitor/splash-screen": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0",
+    "typescript": "^5.7.0"
+  }
+}

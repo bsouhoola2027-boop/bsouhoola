@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 225" width="360" height="225">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F4F8FF"/>
+      <stop offset="100%" stop-color="#DAE8FA"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#073486" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+  <rect width="360" height="225" fill="url(#bg)"/>
+  <circle cx="180" cy="96" r="118" fill="url(#glow)"/>
+  <ellipse cx="180" cy="192" rx="96" ry="12" fill="#073486" opacity="0.10"/>
+  <g opacity="0.22" fill="#0A7AF0">
+    <circle cx="38" cy="36" r="18"/>
+    <circle cx="328" cy="178" r="26"/>
+  </g>
+  <g filter="url(#sh)">
+      <polygon points="68,78 180,38 292,78 180,118" fill="#FFFFFF" stroke="#0B5EC7" stroke-width="4"/>
+      <polygon points="68,78 180,118 180,152 68,112" fill="#D7ECFF" stroke="#0B5EC7" stroke-width="4"/>
+      <polygon points="292,78 180,118 180,152 292,112" fill="#B8DCFF" stroke="#0B5EC7" stroke-width="4"/>
+      <ellipse cx="180" cy="78" rx="46" ry="17" fill="#FEF3C7" stroke="#FBBF24" stroke-width="4"/>
+      <circle cx="116" cy="104" r="5" fill="#FBBF24"/>
+      <circle cx="244" cy="104" r="5" fill="#FBBF24"/>
+      <rect x="102" y="158" width="156" height="26" rx="6" fill="#0B8F20"/>
+      <rect x="114" y="166" width="132" height="10" rx="3" fill="#FFFFFF" opacity="0.85"/>
+    </g>
+</svg>

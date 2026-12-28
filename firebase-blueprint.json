@@ -1,0 +1,400 @@
+{
+  "entities": {
+    "AdminDoc": {
+      "title": "AdminDoc",
+      "description": "Delegated admin authorization marker document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "RoleIndex": {
+      "title": "RoleIndex",
+      "description": "Phone or email reservation bound to UID and role to prevent duplicate or cross-role accounts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["client", "provider", "parts_shop", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Sequential code generator starting at 1000 for users and orders.",
+      "type": "object",
+      "properties": {
+        "nextUserCode": { "type": "number" },
+        "nextOrderNumber": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nextUserCode", "nextOrderNumber", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Configurable platform fees and settings (never exposed to clients).",
+      "type": "object",
+      "properties": {
+        "providerFeeEgp": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "allowNewRegistrations": { "type": "boolean" },
+        "supportPhone": { "type": "string", "maxLength": 30 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerFeeEgp", "currency", "allowNewRegistrations", "updatedAt"]
+    },
+    "ServiceCategory": {
+      "title": "ServiceCategory",
+      "description": "Dynamic service category managed by Admin.",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "descriptionAr": { "type": "string", "maxLength": 300 },
+        "iconKey": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 600 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "descriptionAr", "iconKey", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Dynamic rotating banner advertisement displayed on client home screen and managed exclusively by Admin.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "subtitle": { "type": "string", "maxLength": 220 },
+        "ctaText": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 600 },
+        "linkUrl": { "type": "string", "maxLength": 600 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "durationSec": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "isActive", "sortOrder", "durationSec", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private account record containing PII restricted to owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "userCode": { "type": "number" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 160 },
+        "primaryRole": { "type": "string", "enum": ["client", "provider", "parts_shop", "admin"] },
+        "hasProviderAccount": { "type": "boolean" },
+        "hasPartsShopAccount": { "type": "boolean" },
+        "governorate": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 80 },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "banned"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "userCode", "displayName", "phone", "primaryRole", "hasProviderAccount", "hasPartsShopAccount", "governorate", "city", "district", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "UserCodeIndex": {
+      "title": "UserCodeIndex",
+      "description": "Non-PII directory record enabling search by sequential user code.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userCode": { "type": "number" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "primaryRole": { "type": "string", "enum": ["client", "provider", "parts_shop", "admin"] },
+        "hasProviderAccount": { "type": "boolean" },
+        "hasPartsShopAccount": { "type": "boolean" },
+        "specialtyName": { "type": "string", "maxLength": 80 },
+        "governorate": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 80 },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "banned"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userCode", "displayName", "primaryRole", "hasProviderAccount", "hasPartsShopAccount", "governorate", "city", "district", "accountStatus", "updatedAt"]
+    },
+    "ProviderProfile": {
+      "title": "ProviderProfile",
+      "description": "Service provider / technician profile and availability.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "userCode": { "type": "number" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "specialtyId": { "type": "string", "maxLength": 80 },
+        "specialtyName": { "type": "string", "maxLength": 80 },
+        "workplace": { "type": "string", "maxLength": 140 },
+        "governorate": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "idFrontUrl": { "type": "string", "maxLength": 600 },
+        "idBackUrl": { "type": "string", "maxLength": 600 },
+        "selfieVideoUrl": { "type": "string", "maxLength": 600 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "specialtyAnswers": { "type": "string", "maxLength": 2000 },
+        "isAvailable": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "needs_info", "approved", "rejected", "suspended", "banned"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "ratingSum": { "type": "number" },
+        "ratingCount": { "type": "number" },
+        "completedOrders": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "userCode", "displayName", "specialtyId", "specialtyName", "workplace", "governorate", "city", "district", "isAvailable", "status", "ratingSum", "ratingCount", "completedOrders", "createdAt", "updatedAt"]
+    },
+    "PartsShop": {
+      "title": "PartsShop",
+      "description": "Spare parts shop directory profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "userCode": { "type": "number" },
+        "shopName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "ownerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "specialtyId": { "type": "string", "maxLength": 80 },
+        "specialtyName": { "type": "string", "maxLength": 80 },
+        "governorate": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 80 },
+        "businessPhone": { "type": "string", "maxLength": 30 },
+        "partsSummary": { "type": "string", "maxLength": 500 },
+        "isOpen": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "suspended", "banned"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "userCode", "shopName", "ownerName", "specialtyId", "specialtyName", "governorate", "city", "district", "isOpen", "status", "createdAt", "updatedAt"]
+    },
+    "ServiceOrder": {
+      "title": "ServiceOrder",
+      "description": "Service request without customer PII or exact address (isolated in private subcollection).",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "number" },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 100 },
+        "clientCode": { "type": "number" },
+        "serviceId": { "type": "string", "maxLength": 80 },
+        "serviceName": { "type": "string", "maxLength": 80 },
+        "governorate": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "videoUrl": { "type": "string", "maxLength": 600 },
+        "videoDurationSec": { "type": "number" },
+        "audioUrl": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["new", "provider_accepted", "accepted", "on_the_way", "arrived", "in_progress", "completed", "cancelled"] },
+        "acceptedProviderId": { "type": "string", "maxLength": 128 },
+        "acceptedProviderName": { "type": "string", "maxLength": 100 },
+        "acceptedProviderCode": { "type": "number" },
+        "mutualAccepted": { "type": "boolean" },
+        "rated": { "type": "boolean" },
+        "orderLat": { "type": "number" },
+        "orderLng": { "type": "number" },
+        "notifiedProviderCount": { "type": "number" },
+        "acceptedCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "clientId", "clientName", "clientCode", "serviceId", "serviceName", "governorate", "city", "district", "description", "status", "mutualAccepted", "rated", "createdAt", "updatedAt"]
+    },
+    "OrderPrivateContact": {
+      "title": "OrderPrivateContact",
+      "description": "Isolated customer phone and exact location revealed ONLY after mutual acceptance.",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientPhone": { "type": "string", "maxLength": 30 },
+        "exactAddress": { "type": "string", "maxLength": 300 },
+        "landmark": { "type": "string", "maxLength": 160 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientId", "clientPhone", "exactAddress", "updatedAt"]
+    },
+    "OrderResponse": {
+      "title": "OrderResponse",
+      "description": "Provider accept or reject record on an order.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "maxLength": 100 },
+        "providerCode": { "type": "number" },
+        "action": { "type": "string", "enum": ["accepted", "rejected"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "providerName", "providerCode", "action", "createdAt"]
+    },
+    "ProviderFee": {
+      "title": "ProviderFee",
+      "description": "Platform fee charged to provider upon mutual acceptance (never visible to client).",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "number" },
+        "providerId": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "maxLength": 100 },
+        "providerCode": { "type": "number" },
+        "amountEgp": { "type": "number" },
+        "status": { "type": "string", "enum": ["due", "paid", "waived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "providerId", "providerName", "providerCode", "amountEgp", "status", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Single client review per completed order.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "number" },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 100 },
+        "providerId": { "type": "string", "maxLength": 128 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "clientId", "clientName", "providerId", "rating", "comment", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Complaints and contact-admin requests from clients, providers, and parts shops.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userCode": { "type": "number" },
+        "userName": { "type": "string", "maxLength": 100 },
+        "userPhone": { "type": "string", "maxLength": 30 },
+        "type": { "type": "string", "enum": ["client_complaint", "client_contact", "provider_complaint", "provider_contact", "parts_contact"] },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved"] },
+        "adminReply": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userCode", "userName", "type", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification delivered to a specific user.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "body": { "type": "string", "maxLength": 400 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "title", "body", "isRead", "createdAt"]
+    },
+    "FcmTokenRecord": {
+      "title": "FcmTokenRecord",
+      "description": "Private FCM push notification device tokens for a user (max 10).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "tokens": { "type": "array", "items": { "type": "string" }, "maxItems": 10 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "tokens", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminDoc" },
+      "description": "Delegated admin authorization markers."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/Counter" },
+      "description": "Sequential user and order counters starting at 1000."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Platform configuration including editable provider fee."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceCategory" },
+      "description": "Dynamic services catalog managed from the admin dashboard."
+    },
+    "/advertisements/{adId}": {
+      "schema": { "$ref": "#/entities/Advertisement" },
+      "description": "Dynamic rotating banner advertisements managed strictly by Admin and read publicly when active."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile with PII isolated to owner and admin."
+    },
+    "/phoneIndex/{phoneKey}": {
+      "schema": { "$ref": "#/entities/RoleIndex" },
+      "description": "Immutable phone-to-UID and role reservation preventing duplicate or cross-role accounts without exposing PII."
+    },
+    "/emailIndex/{emailKey}": {
+      "schema": { "$ref": "#/entities/RoleIndex" },
+      "description": "Immutable email-to-UID and role reservation preventing duplicate or cross-role accounts without exposing PII."
+    },
+    "/userCodes/{code}": {
+      "schema": { "$ref": "#/entities/UserCodeIndex" },
+      "description": "Admin-only user code directory (owner can read own entry; listing and search restricted strictly to Admin)."
+    },
+    "/providers/{providerId}": {
+      "schema": { "$ref": "#/entities/ProviderProfile" },
+      "description": "Service provider profiles and availability status."
+    },
+    "/partsShops/{shopId}": {
+      "schema": { "$ref": "#/entities/PartsShop" },
+      "description": "Spare parts shops directory."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/ServiceOrder" },
+      "description": "Service orders without sensitive customer contact PII."
+    },
+    "/orders/{orderId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/OrderPrivateContact" },
+      "description": "Customer phone and exact location unlocked only after mutual acceptance."
+    },
+    "/orders/{orderId}/responses/{providerId}": {
+      "schema": { "$ref": "#/entities/OrderResponse" },
+      "description": "Provider accept/reject decisions for an order."
+    },
+    "/providerFees/{orderId}": {
+      "schema": { "$ref": "#/entities/ProviderFee" },
+      "description": "Provider fee ledger (hidden from clients)."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer ratings and comments for completed orders."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Complaints and admin contact messages."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped notifications with deterministic order dispatch IDs."
+    },
+    "/fcmTokens/{uid}": {
+      "schema": { "$ref": "#/entities/FcmTokenRecord" },
+      "description": "Private FCM push device tokens strictly restricted to owner and admin."
+    }
+  }
+}
