@@ -1,39 +1,36 @@
-# تقرير الاستخراج والفحص – منصة بسهولة B.souHoolA
+# تقرير الاستخراج والفحص الشامل – منصة بسهولة B.souHooLA
 
 ## 1. ملخص حالة المخرجات (A – G)
-| الرمز | المطلوب | الحالة | المسار / التفاصيل |
+| الرمز | المطلوب | الحالة الفعلية | المسار / التفاصيل |
 |---|---|---|---|
-| **A** | مجلد كامل لموقع الويب جاهز للنشر | **مكتمل ومبني فعلياً** | `exports/web/` (يتضمن `dist/` جاهز للرفع + الشيفرة + `functions/` + إعدادات استضافة `bsouhoola.com`) |
-| **B** | رابط اختبار للموقع بعد نشره | **متاح حالياً عبر روابط المنصة** | `https://ais-pre-skwuqdegskmsrcargm7k4i-252699887616.europe-west1.run.app` (ولربط `bsouhoola.com` استخدم زر Publish أو راجع `exports/web/hosting-configs/DNS_BSOUHOOLA_COM_AR.md`) |
-| **C** | مجلد كامل لمشروع تطبيق Android | **مكتمل وجاهز للبناء** | `exports/android-app/` (Capacitor 7، `com.bsouhoola.app`، `targetSdk 35`، أيقونات وشاشة بداية، RTL، ملفات Gradle و GitHub Actions) |
-| **D** | ملف APK للتثبيت والاختبار | **لم يُنشأ داخل هذه البيئة** | بيئة السحابة لا تحتوي على JDK 21 / Gradle / Android SDK. المشروع وأوامر البناء جاهزة لإخراج `app-debug.apk`. |
-| **E** | ملف AAB جاهز للرفع على Google Play | **لم يُنشأ داخل هذه البيئة** | يحتاج JDK 21 / Android SDK ومفتاح توقيع Release `.jks` خاص بك. المشروع وأوامر البناء جاهزة لإخراج `app-release.aab`. |
-| **F** | نسخة احتياطية كاملة من المشروع الأصلي | **مكتمل ومؤكّد** | `backups/bsouhoola-original-backup-2026-12-28.tar.gz` (225 ملفاً، 51 ميجابايت، بصمة SHA-256 محفوظة) |
+| **A** | مجلد كامل لموقع الويب جاهز للنشر | **مكتمل ومبني فعلياً** | `exports/web/` (يتضمن `dist/` المبني فعلياً بـ 165 ملفاً مع `.htaccess` + الشيفرة + `functions/` + إعدادات استضافة `bsouhoola.com`) |
+| **B** | رابط اختبار للموقع بعد نشره | **متاح حالياً عبر المنصة** | `https://ais-pre-skwuqdegskmsrcargm7k4i-252699887616.europe-west1.run.app` (ولربط `bsouhoola.com` استخدم زر Publish أو راجع `exports/web/hosting-configs/DNS_BSOUHOOLA_COM_AR.md`) |
+| **C** | مجلد كامل لمشروع تطبيق Android | **مكتمل ومزامَن فعلياً** | `exports/android-app/` (Capacitor 7.6.11، الاسم `B.souHooLA`، الحزمة `com.bsouhoola.app`، `targetSdk 35`، `JDK 21`، Gradle Wrapper 8.11.1 الرسمي، 6 إضافات متزامنة، 51/51 صورة خدمة، أيقونات وشاشة بداية) |
+| **D** | ملف APK للتثبيت والاختبار | **لم يُنشأ داخل هذه البيئة** | بيئة السحابة لا تحتوي على JDK 21 / Gradle / Android SDK أو صلاحيات `sudo` لتثبيتها. سير عمل GitHub Actions جاهز لبنائه تلقائياً (`bsouhoola-release.apk` عند التوقيع أو `bsouhoola-debug.apk` للتثبيت الفوري). |
+| **E** | ملف AAB جاهز للرفع على Google Play | **لم يُنشأ داخل هذه البيئة** | يتطلب JDK 21 / Android SDK ومفتاح توقيع Release `.jks` حقيقي. سير عمل GitHub Actions جاهز لإنتاج **`bsouhoola-release.aab`** الموقّع وفحصه عبر `jarsigner`. |
+| **F** | نسخة احتياطية كاملة من المشروع الأصلي | **مكتمل ومؤكّد** | `backups/bsouhoola-original-backup-2026-12-28.tar.gz` (228 ملفاً، 51 ميجابايت، بصمة SHA-256 متحققة بـ `sha256sum -c`) |
 | **G** | تقرير الفحص والمتطلبات المتبقية | **مكتمل** | هذا الملف (`exports/EXPORT_REPORT_AR.md`) |
 
-## 2. نتائج الفحص الآلي والأمني (تم التحقق فعلياً)
+## 2. ما تم اختباره والتحقق منه فعلياً
+- **النسخة الاحتياطية:** تم إنشاء الأرشيف وفحص بصمته (`sha256sum -c`: **OK**، **228 ملفاً**).
 - **فحص TypeScript (`tsc --noEmit`):** نجح بدون أخطاء.
-- **بناء نسخة الإنتاج للويب (`vite build`):** نجح خلال 1.58 ثانية وأنتج 164 ملفاً داخل `dist/` (55 ميجابايت شاملة جميع الصور والأيقونات الـ 50 للخدمات وأيقونات العلامة التجارية و `manifest.json`).
+- **بناء الويب (`vite build`):** نجح خلال **1.65 ثانية** وأنتج **164 ملفاً** (`dist/index.html`, `dist/assets/index-CwOxqdbd.css`, `dist/assets/index-FJ11ab3E.js`) وتم نسخها فعلياً إلى `exports/web/dist/` (165 ملفاً مع `.htaccess`) وإلى `exports/android-app/www/` (164 ملفاً).
 - **فحص قواعد أمان Firestore (`eslint firestore.rules`):** نجح بدون أخطاء أو ثغرات.
-- **فحص الأسرار وكلمات المرور:** لم يُعثر على أي كلمات مرور مكشوفة أو مفاتيح خاصة في `src/` أو `functions/` أو `public/` أو `android/`.
-- **فحص خرائط Google:** لا توجد أي مراجع لخرائط Google (`maps.googleapis` / `google.maps`).
-- **فحص الروابط الداخلية و النوافذ المنبثقة:** لا توجد روابط تطوير مثبتة (`ais-dev-` / `localhost:3000`) ولا استدعاءات `window.alert` أو `window.open`.
-- **دعم اللغة العربية و RTL:** مُفعّل في `index.html` (`lang="ar" dir="rtl"`) و `manifest.json` و `AndroidManifest.xml` (`android:supportsRtl="true"`) و `MainActivity.java`.
-- **فصل الصلاحيات والأدوار:** مُتحقق في الشيفرة المصدرية (`src/App.tsx`) وقواعد `firestore.rules` مع شاشة منع تلقائية للحسابات الموقوفة/المحظورة (`suspended` / `banned`) وحصر لوحة الإدارة والبحث بالأكواد على حسابات الإدارة فقط.
-- **فحص الأصول والصور:** جميع صور الخدمات الـ 50 وأيقونات العلامة التجارية (`192`, `512`, `1024`) وشاشة البداية تم نسخها بنجاح وتوليد مقاسات Android (`mdpi` حتى `xxxhdpi`) منها فعلياً.
+- **مزامنة وفحص Capacitor 7 Android:**
+  - `npx cap sync android`: **نجح (رمز الخروج `0`)** — تمت مزامنة جميع الإضافات الـ 6 (`app`, `camera`, `geolocation`, `push-notifications`, `splash-screen`, `status-bar`) وجميع صور الخدمات (**51/51**).
+  - `npx cap doctor`: **`[success] Android looking great! 👌`**
+  - التحقق من الهوية: `appId = com.bsouhoola.app` و `appName = B.souHooLA`.
+- **فحص GitHub Actions:** سير العمل `.github/workflows/build-android.yml` (في الجذر ونسخة مستقلة داخل `exports/android-app/.github/workflows/build-android.yml`) جاهز لبناء والتحقق من APK و AAB باستخدام `JDK 21` و `Android API 35` و `apksigner` و `jarsigner`.
+- **فحص Firebase والأسرار:** الربط حقيقي (`gen-lang-client-0081759132` وقاعدة `ai-studio-c7a76599-f1c8-4a27-aee4-4c6776eb498f`) بدون أي بيانات تجريبية أو مفاتيح سرية أو كلمات مرور مكشوفة، ولا توجد مراجع لخرائط Google.
+- **دعم العربية و RTL:** مفعّل في `index.html` و `manifest.json` و `AndroidManifest.xml` و `MainActivity.java`.
 
-## 3. ما لم يُختبر تفاعلياً داخل بيئة السحابة (يتطلب اختبارك الحي)
-نظراً لعدم وجود متصفح تفاعلي متصل بحسابات اختبار أو هاتف Android فعلي أو أدوات Gradle/Android SDK داخل السحابة:
-1. **اختبار تسجيل الدخول والتسجيل الحي** (Google / الهاتف / SMS) وإنشاء طلب خدمة وقبوله وتقييمه وإرسال إشعارات FCM عبر حسابات عميل ومقدم خدمة وإدارة حقيقية.
-2. **اختبار تفعيل `Phone Auth` و `Storage` و `Cloud Functions`** من داخل Firebase Console لمشروع `gen-lang-client-0081759132`.
-3. **إنشاء وتوقيع `APK` و `AAB`** باستخدام Android Studio أو GitHub Actions المرفقة، واختبار تشغيلهما على هاتف Android فعلي (بما في ذلك سلوك `signInWithPopup` داخل WebView).
-4. **ملاحظة حجم الحزمة:** يحتوي مجلد `public/assets/aistudio/` على صور مرجعية قديمة تم الإبقاء عليها التزاماً بعدم حذف أي ملف من المشروع الأصلي. يمكنك حذفها اختيارياً لاحقاً إذا أردت تقليص حجم حزمة الويب أو APK.
+## 3. ما لم يُختبر تفاعلياً داخل بيئة السحابة
+1. **إنشاء وتوقيع ملفّي `.apk` و `.aab`** فعلياً (لا يتوفر JDK 21 / Gradle / Android SDK أو مستودع GitHub مربوط داخل هذه الحاوية).
+2. **الاختبار الحي على متصفح متصل بحسابات اختبار وجهاز Android فعلي:** تسجيل الدخول بـ Google / الهاتف (SMS)، إنشاء طلب خدمة، قبوله، التقييمات، وإشعارات الدفع FCM.
+3. **إعدادات Firebase Console اليدوية:** تفعيل `Phone Auth` و `Storage` ونشر `functions/` وإضافة `google-services.json` وبصمات SHA-1/SHA-256.
 
 ## 4. الخطوات المتبقية للإطلاق الكامل
-1. **الموقع (`bsouhoola.com`):** انشر `exports/web/dist` (عبر Firebase Hosting أو Vercel أو Netlify أو cPanel) وأضف `bsouhoola.com` و `www.bsouhoola.com` إلى **Firebase Authentication → Authorized domains**.
-2. **قواعد Firebase والوظائف السحابية:** انشر `storage.rules` و `functions/` بعد تفعيل Firebase Storage.
-3. **تطبيق Android:**
-   - أضف `google-services.json` داخل `exports/android-app/android/app/`.
-   - افتح `exports/android-app/android` في Android Studio (أو شغّل `.github/workflows/build-android.yml` على GitHub) لتوليد `app-debug.apk` و `app-release.aab`.
-   - أنشئ مفتاح التوقيع `.jks` وأضف بصمات SHA-1 و SHA-256 في Firebase Console قبل الرفع إلى Google Play Console.
-4. **مراجعة الأمان:** يُنصح بمراجعة قواعد `firestore.rules` و `storage.rules` بشكل دوري قبل فتح المنصة للجمهور على نطاق واسع.
+1. **الموقع (`bsouhoola.com`):** انشر `exports/web/dist` (زر **Publish** أو عبر Firebase Hosting / Vercel / Netlify / cPanel) وأضف `bsouhoola.com` و `www.bsouhoola.com` إلى **Firebase Authentication → Authorized domains**.
+2. **تطبيق Android:** اضغط زر **GitHub** لدفع المشروع إلى مستودع خاص بك، ثم أضف الأسرار الحقيقية في **Settings → Secrets and variables → Actions** (`GOOGLE_SERVICES_JSON`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) وشغّل **Actions → Build B.souHooLA Android Release APK & AAB**.
+3. **Google Play Console:** ارفع `bsouhoola-release.aab` الموقّع وأيقونة `exports/android-app/play-store-assets/icon_512.png`، وأضف بصمات SHA-1/SHA-256 في Firebase Console.
+4. **مراجعة الأمان:** يُنصح بمراجعة وتشديد قواعد `firestore.rules` و `storage.rules` قبل فتح المنصة للجمهور على نطاق واسع.
