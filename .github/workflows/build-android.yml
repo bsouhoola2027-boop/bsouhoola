@@ -65,10 +65,11 @@ jobs:
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
 
-      - name: Build latest web bundle and sync into Android www/
+      - name: Build and test web bundle, then sync into Android www/
         run: |
           if [ -f "package.json" ] && [ -d "src" ]; then
             npm install --legacy-peer-deps --no-audit --no-fund
+            npm run lint
             npm run build
             rm -rf exports/android-app/www
             cp -r dist exports/android-app/www
@@ -87,7 +88,11 @@ jobs:
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '[:space:]' | base64 -d > android/app/google-services.json
+            umask 077
+            if ! printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '[:space:]' | base64 -d > android/app/google-services.json 2>/dev/null; then
+              echo "::error::Failed to Base64-decode GOOGLE_SERVICES_JSON. Re-encode google-services.json and update the secret."
+              exit 1
+            fi
             node scripts/validate-google-services.mjs
             echo "FCM_STATUS=CONFIGURED" >> "$GITHUB_ENV"
           else
@@ -118,20 +123,33 @@ jobs:
           fi
 
           if [ -n "$MISSING" ]; then
-            echo "::error::Missing required signing secret(s):$MISSING — Signed Release APK/AAB cannot succeed."
+            echo "::error::Missing required signing secret(s):$MISSING — Signed Release APK/AAB build stopped."
             echo "## B.souHooLA Android Signing Error" >> "$GITHUB_STEP_SUMMARY"
-            echo "Missing GitHub Actions secret(s): \`$MISSING\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "Missing GitHub Actions secret(s):$MISSING" >> "$GITHUB_STEP_SUMMARY"
             echo "SIGNING_STATUS=MISSING_SECRETS" >> "$GITHUB_ENV"
             exit 1
           fi
 
-          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/bsouhoola-release.jks
+          umask 077
+          if ! printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/bsouhoola-release.jks 2>/dev/null; then
+            echo "::error::Failed to Base64-decode ANDROID_KEYSTORE_BASE64. Re-encode your .jks/.keystore file."
+            exit 1
+          fi
           if [ ! -s android/bsouhoola-release.jks ]; then
             echo "::error::Decoded keystore file is empty. Check ANDROID_KEYSTORE_BASE64."
             exit 1
           fi
 
-          keytool -list -keystore android/bsouhoola-release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          if ! keytool -list -keystore android/bsouhoola-release.jks -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Unable to read alias from keystore. Verify ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, and ANDROID_KEY_ALIAS."
+            exit 1
+          fi
+
+          if ! keytool -list -v -keystore android/bsouhoola-release.jks -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" 2>/dev/null | grep -q "PrivateKeyEntry"; then
+            echo "::error::Keystore alias does not reference a PrivateKeyEntry required for APK/AAB signing."
+            exit 1
+          fi
+
           node scripts/write-key-properties.mjs
           echo "SIGNING_STATUS=SIGNED" >> "$GITHUB_ENV"
 
@@ -148,16 +166,43 @@ jobs:
         working-directory: exports/android-app
         run: |
           mkdir -p release
-          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)"
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
 
-          cp android/app/build/outputs/apk/release/app-release.apk release/bsouhoola-release.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab release/bsouhoola-release.aab
+          if [ ! -s "$APK_SRC" ]; then
+            echo "::error::Signed release APK not found at $APK_SRC. Release signing may have failed."
+            exit 1
+          fi
+          if [ ! -s "$AAB_SRC" ]; then
+            echo "::error::Signed release AAB not found at $AAB_SRC. Release signing may have failed."
+            exit 1
+          fi
 
-          "$APKSIGNER" verify --print-certs release/bsouhoola-release.apk
-          jarsigner -verify release/bsouhoola-release.aab | grep -q "jar verified" || {
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found inside ANDROID_HOME/build-tools."
+            exit 1
+          fi
+
+          cp "$APK_SRC" release/bsouhoola-release.apk
+          cp "$AAB_SRC" release/bsouhoola-release.aab
+
+          APK_CERTS="$("$APKSIGNER" verify --print-certs release/bsouhoola-release.apk)"
+          printf '%s\n' "$APK_CERTS"
+          APK_FP="$(printf '%s\n' "$APK_CERTS" | grep -i 'SHA-256 digest:' | head -n1 | awk -F': ' '{print tolower($2)}' | tr -d ': ')"
+
+          if ! jarsigner -verify release/bsouhoola-release.aab | grep -q "jar verified"; then
             echo "::error::AAB signature verification failed!"
             exit 1
-          }
+          fi
+
+          AAB_CERT="$(keytool -printcert -jarfile release/bsouhoola-release.aab)"
+          AAB_FP="$(printf '%s\n' "$AAB_CERT" | grep -i 'SHA256:' | head -n1 | awk -F'SHA256:' '{print tolower($2)}' | tr -d ': ')"
+
+          if [ -n "$APK_FP" ] && [ -n "$AAB_FP" ] && [ "$APK_FP" != "$AAB_FP" ]; then
+            echo "::error::APK and AAB signing certificate SHA-256 fingerprints do not match!"
+            exit 1
+          fi
 
           echo "## B.souHooLA Android Signed Release Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "- **App Name:** \`B.souHooLA\`" >> "$GITHUB_STEP_SUMMARY"
@@ -175,6 +220,7 @@ jobs:
           done
 
       - name: Upload Signed Release APK
+        id: upload_apk
         uses: actions/upload-artifact@v4
         with:
           name: bsouhoola-release-apk
@@ -183,9 +229,28 @@ jobs:
           retention-days: 30
 
       - name: Upload Signed Release AAB (Google Play Ready)
+        id: upload_aab
         uses: actions/upload-artifact@v4
         with:
           name: bsouhoola-release-aab
           path: exports/android-app/release/bsouhoola-release.aab
           if-no-files-found: error
           retention-days: 30
+
+      - name: Print Artifact download links
+        env:
+          APK_URL: ${{ steps.upload_apk.outputs.artifact-url }}
+          AAB_URL: ${{ steps.upload_aab.outputs.artifact-url }}
+        run: |
+          echo "Signed Release APK URL: $APK_URL"
+          echo "Signed Release AAB URL: $AAB_URL"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Download Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Signed Release APK:** $APK_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Signed Release AAB (Google Play):** $AAB_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up temporary decoded signing and Firebase files
+        if: always()
+        working-directory: exports/android-app
+        run: |
+          rm -f android/bsouhoola-release.jks android/key.properties android/app/google-services.json
