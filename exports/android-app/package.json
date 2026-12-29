@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "description": "B.souHoolA – بسهولة Android App (Capacitor wrapper using the real production web bundle)",
+  "engines": {
+    "node": ">=24.12.0"
+  },
   "scripts": {
     "cap:sync": "npx cap sync android",
     "cap:open": "npx cap open android",
