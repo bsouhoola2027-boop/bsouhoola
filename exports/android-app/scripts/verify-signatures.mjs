@@ -32,13 +32,49 @@ function formatFp(hex) {
   return hex ? hex.toUpperCase().match(/.{1,2}/g).join(':') : 'MISSING';
 }
 
+function unescapeProp(raw) {
+  let out = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '\\' && i + 1 < raw.length) {
+      i += 1;
+      const next = raw[i];
+      if (next === 'n') out += '\n';
+      else if (next === 'r') out += '\r';
+      else if (next === 't') out += '\t';
+      else out += next;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function readKeyProperties(propFilePath) {
+  const result = {};
+  if (!propFilePath || !fs.existsSync(propFilePath)) return result;
+  const content = fs.readFileSync(propFilePath, 'utf8').replace(/\r/g, '');
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('!')) continue;
+    const eqIndex = line.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = line.slice(0, eqIndex).trim();
+    const val = line.slice(eqIndex + 1);
+    result[key] = unescapeProp(val);
+  }
+  return result;
+}
+
 const cwd = process.cwd();
+const keyPropsPath = path.resolve(cwd, process.env.KEY_PROPERTIES_PATH || 'android/key.properties');
+const keyProps = readKeyProperties(keyPropsPath);
 const keystorePath = path.resolve(cwd, process.env.KEYSTORE_PATH || 'android/bsouhoola-release.jks');
 const apkPath = path.resolve(cwd, process.env.APK_PATH || 'release/bsouhoola-release.apk');
 const aabPath = path.resolve(cwd, process.env.AAB_PATH || 'release/bsouhoola-release.aab');
 const apksignerPath = process.env.APKSIGNER_PATH || '';
-const keyAlias = (process.env.KEY_ALIAS || '').trim();
-const storePassword = process.env.STORE_PASSWORD || '';
+const keyAlias = (process.env.KEY_ALIAS || keyProps.keyAlias || '').trim();
+const storePassword = process.env.STORE_PASSWORD || keyProps.storePassword || '';
 
 for (const [label, filePath] of [
   ['APK', apkPath],

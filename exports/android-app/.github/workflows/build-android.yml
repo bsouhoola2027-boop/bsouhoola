@@ -214,6 +214,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
         run: |
           mkdir -p release
+          rm -f release/bsouhoola-release.apk release/bsouhoola-release.aab
           APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
           AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
 
@@ -235,9 +236,7 @@ jobs:
           cp "$APK_SRC" release/bsouhoola-release.apk
           cp "$AAB_SRC" release/bsouhoola-release.aab
 
-          if [ -z "$KEY_ALIAS" ]; then
-            KEY_ALIAS="$(grep '^keyAlias=' android/key.properties | cut -d= -f2- | sed 's/\\\(.\)/\1/g' || true)"
-          fi
+          KEY_PROPERTIES_PATH="android/key.properties" \
           KEYSTORE_PATH="android/bsouhoola-release.jks" \
           APK_PATH="release/bsouhoola-release.apk" \
           AAB_PATH="release/bsouhoola-release.aab" \
