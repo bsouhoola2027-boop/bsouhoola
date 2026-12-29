@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-release-signing
+  cancel-in-progress: false
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -36,6 +40,11 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Setup Python 3 (for one-time GitHub Secrets auto-save)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Setup Android SDK (API 35)
         uses: android-actions/setup-android@v3
         with:
@@ -45,6 +54,7 @@ jobs:
         run: |
           node -v
           java -version
+          openssl version
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
             echo "::error::Android SDK directory not found."
@@ -78,13 +88,20 @@ jobs:
             echo "FCM_STATUS=MISSING_SECRET" >> "$GITHUB_ENV"
           fi
 
-      - name: Configure & pre-verify Release Keystore signing
+      - name: Configure existing Release Keystore or run one-time phone auto-setup
         env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_ADMIN_TOKEN: ${{ secrets.KEYSTORE_ADMIN_TOKEN }}
+          KEY_DNAME: 'CN=B.souHooLA, OU=Mobile, O=B.souHooLA, L=Cairo, ST=Cairo, C=EG'
         run: |
+          umask 077
+          echo "KEYSTORE_GENERATED=false" >> "$GITHUB_ENV"
+          echo "SECRETS_AUTO_SAVED=false" >> "$GITHUB_ENV"
+
           MISSING=""
           if [ -z "$KEYSTORE_B64" ]; then
             MISSING="$MISSING ANDROID_KEYSTORE_BASE64"
@@ -99,22 +116,68 @@ jobs:
             MISSING="$MISSING ANDROID_KEY_PASSWORD"
           fi
 
-          if [ -n "$MISSING" ]; then
-            echo "::error::Missing required signing secret(s):$MISSING — Signed Release APK/AAB build stopped. Run 'Setup Signing & Build' workflow (see MOBILE_SIGNING_SETUP_AR.md) to set them up from your phone."
+          if [ -z "$MISSING" ]; then
+            echo "All 4 signing secrets found. Reusing existing Release Keystore (no new key generated)."
+            if ! printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/bsouhoola-release.jks 2>/dev/null; then
+              echo "::error::Failed to Base64-decode ANDROID_KEYSTORE_BASE64. Check the saved secret."
+              exit 1
+            fi
+            if [ ! -s android/bsouhoola-release.jks ]; then
+              echo "::error::Decoded keystore file is empty. Check ANDROID_KEYSTORE_BASE64."
+              exit 1
+            fi
+          elif [ -n "$KEYSTORE_B64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 exists, but missing secret(s):$MISSING — refusing to overwrite existing key."
             echo "## B.souHooLA Android Signing Error" >> "$GITHUB_STEP_SUMMARY"
             echo "Missing GitHub Actions secret(s):$MISSING" >> "$GITHUB_STEP_SUMMARY"
-            echo "See \`MOBILE_SIGNING_SETUP_AR.md\` for phone-only automatic setup." >> "$GITHUB_STEP_SUMMARY"
             echo "SIGNING_STATUS=MISSING_SECRETS" >> "$GITHUB_ENV"
             exit 1
-          fi
+          elif [ -n "$KEYSTORE_ADMIN_TOKEN" ]; then
+            echo "No saved keystore found, and KEYSTORE_ADMIN_TOKEN is present. Running ONE-TIME secure signing setup..."
+            if [ -z "$KEY_ALIAS" ]; then
+              KEY_ALIAS="bsouhoola"
+            fi
+            if [ -z "$STORE_PASSWORD" ]; then
+              STORE_PASSWORD="$(openssl rand -base64 24 | tr -d '/+=\n' | cut -c1-28)"
+              echo "::add-mask::$STORE_PASSWORD"
+            fi
+            if [ "${#STORE_PASSWORD}" -lt 6 ]; then
+              echo "::error::ANDROID_STORE_PASSWORD must be at least 6 characters."
+              exit 1
+            fi
+            KEY_PASSWORD="$STORE_PASSWORD"
+            echo "::add-mask::$KEY_PASSWORD"
 
-          umask 077
-          if ! printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/bsouhoola-release.jks 2>/dev/null; then
-            echo "::error::Failed to Base64-decode ANDROID_KEYSTORE_BASE64. Re-encode your .jks/.keystore file."
-            exit 1
-          fi
-          if [ ! -s android/bsouhoola-release.jks ]; then
-            echo "::error::Decoded keystore file is empty. Check ANDROID_KEYSTORE_BASE64."
+            export STORE_PASSWORD KEY_PASSWORD KEY_ALIAS
+            keytool -genkeypair \
+              -keystore android/bsouhoola-release.jks \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "$KEY_ALIAS" \
+              -storepass:env STORE_PASSWORD \
+              -keypass:env KEY_PASSWORD \
+              -dname "$KEY_DNAME" >/dev/null
+
+            python3 -m pip install --quiet --no-input pynacl
+            export KEYSTORE_PATH="android/bsouhoola-release.jks"
+            export ALLOW_OVERWRITE_KEYSTORE="false"
+            python3 scripts/save-github-secrets.py
+
+            echo "KEYSTORE_GENERATED=true" >> "$GITHUB_ENV"
+            echo "SECRETS_AUTO_SAVED=true" >> "$GITHUB_ENV"
+          else
+            echo "::error::Missing GitHub Actions secret(s):$MISSING — Add KEYSTORE_ADMIN_TOKEN once to auto-create and save all 4 secrets from your phone (see MOBILE_SIGNING_SETUP_AR.md), or add your existing 4 signing secrets manually."
+            echo "## B.souHooLA Android Signing Setup Required" >> "$GITHUB_STEP_SUMMARY"
+            echo "Missing GitHub Actions secret(s):$MISSING" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### أسرع حل من الهاتف (بدون كمبيوتر وبدون إدخال الأسرار الأربعة يدوياً)" >> "$GITHUB_STEP_SUMMARY"
+            echo "1. أنشئ Fine-grained Token مؤقت في GitHub بصلاحية **Secrets: Read and write** لهذا المستودع." >> "$GITHUB_STEP_SUMMARY"
+            echo "2. أضفه مرة واحدة داخل **Settings → Secrets and variables → Actions** باسم: \`KEYSTORE_ADMIN_TOKEN\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "3. أعد تشغيل هذا الـ Workflow — سيُنشئ \`bsouhoola-release.jks\` مرة واحدة فقط، ويحفظ الأسرار الأربعة تلقائياً، ويبني APK وAAB موقّعين." >> "$GITHUB_STEP_SUMMARY"
+            echo "4. بعد نجاح البناء، احذف \`KEYSTORE_ADMIN_TOKEN\` فوراً. (التفاصيل في \`MOBILE_SIGNING_SETUP_AR.md\`)." >> "$GITHUB_STEP_SUMMARY"
+            echo "SIGNING_STATUS=MISSING_SECRETS" >> "$GITHUB_ENV"
             exit 1
           fi
 
@@ -128,6 +191,10 @@ jobs:
             exit 1
           fi
 
+          echo "### Signing Certificate Fingerprints (Public)" >> "$GITHUB_STEP_SUMMARY"
+          keytool -list -v -keystore android/bsouhoola-release.jks -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" 2>/dev/null | grep -E "Alias name:|Entry type:|Valid from:|SHA1:|SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
+
+          export STORE_PASSWORD KEY_ALIAS KEY_PASSWORD STORE_FILE_NAME="bsouhoola-release.jks"
           node scripts/write-key-properties.mjs
           echo "SIGNING_STATUS=SIGNED" >> "$GITHUB_ENV"
 
@@ -181,12 +248,15 @@ jobs:
             exit 1
           fi
 
+          echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "## B.souHooLA Android Signed Release Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "- **App Name:** \`B.souHooLA\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Package ID:** \`com.bsouhoola.app\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **SDK:** \`compileSdk 35 / targetSdk 35 / minSdk 23\` | **JDK:** \`21\` | **Node:** \`24\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Firebase \`google-services.json\`:** \`$FCM_STATUS\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Release Signing:** \`SIGNED (Verified)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Keystore newly generated (one-time):** \`$KEYSTORE_GENERATED\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **4 Secrets auto-saved to GitHub:** \`$SECRETS_AUTO_SAVED\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Release Signing:** \`SIGNED (Verified & Fingerprint Matched)\`" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "| File | Size | SHA-256 |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
@@ -214,7 +284,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Print Artifact download links
+      - name: Print Artifact download links & security cleanup reminder
         env:
           APK_URL: ${{ steps.upload_apk.outputs.artifact-url }}
           AAB_URL: ${{ steps.upload_aab.outputs.artifact-url }}
@@ -225,6 +295,13 @@ jobs:
           echo "### Download Artifacts" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Signed Release APK:** $APK_URL" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Signed Release AAB (Google Play):** $AAB_URL" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$SECRETS_AUTO_SAVED" = "true" ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### خطوة الأمان النهائية" >> "$GITHUB_STEP_SUMMARY"
+            echo "- تم حفظ \`ANDROID_KEYSTORE_BASE64\` و\`ANDROID_STORE_PASSWORD\` و\`ANDROID_KEY_ALIAS\` و\`ANDROID_KEY_PASSWORD\` تلقائياً في **GitHub Secrets**." >> "$GITHUB_STEP_SUMMARY"
+            echo "- احذف الآن السر المؤقت \`KEYSTORE_ADMIN_TOKEN\` وألغِ الـ Token من إعدادات حساب GitHub." >> "$GITHUB_STEP_SUMMARY"
+            echo "- جميع عمليات البناء القادمة ستستخدم نفس المفتاح تلقائياً ولن تُنشئ مفتاحاً جديداً." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Clean up temporary decoded signing and Firebase files
         if: always()

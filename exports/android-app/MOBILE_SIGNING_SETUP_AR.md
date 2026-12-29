@@ -22,15 +22,14 @@
 
 ## الخطوة 3: تشغيل التوليد والتوقيع وبناء APK وAAB تلقائياً
 1. افتح تبويب **Actions** داخل المستودع.
-2. اختر **Setup Signing & Build B.souHooLA Android Release APK & AAB**.
-3. اضغط **Run workflow** وفعّل:
-   - ✅ `generate_keystore_if_missing` = **true**
-   - `preferred_key_alias` = `bsouhoola`
+2. اختر **Build B.souHooLA Android Release APK & AAB** *(أو أعد تشغيل العملية الفاشلة بعد إضافة `KEYSTORE_ADMIN_TOKEN`)*.
+3. اضغط **Run workflow** *(يعمل تلقائياً أيضاً مع أي Push جديد)*.
 4. انتظر حتى ينجح التشغيل (عادة 4–8 دقائق).
 
 **ماذا سيفعل GitHub تلقائياً؟**
-- ينشئ ملف `bsouhoola-release.jks` (`PKCS12 / RSA 2048`) وكلمة مرور عشوائية قوية جداً (لا تُطبع في السجلات).
-- يشفّر ويحفظ تلقائياً متغيرات GitHub Secrets الأربعة داخل مستودعك:
+- يتحقق أولاً من وجود الأسرار الأربعة؛ إن كانت موجودة يستخدم نفس المفتاح ولا ينشئ مفتاحاً جديداً أبداً.
+- إذا لم تكن موجودة ووجد `KEYSTORE_ADMIN_TOKEN`: ينشئ ملف `bsouhoola-release.jks` (`PKCS12 / RSA 2048`) وكلمة مرور عشوائية قوية جداً (مُقنّعة بـ `::add-mask::` ولا تُطبع في السجلات).
+- يشفّر ويحفظ تلقائياً متغيرات GitHub Secrets الأربعة داخل مستودعك (ومع حماية تمنع استبدال أي مفتاح موجود مسبقاً):
   - `ANDROID_KEYSTORE_BASE64`
   - `ANDROID_STORE_PASSWORD`
   - `ANDROID_KEY_ALIAS`
@@ -43,6 +42,6 @@
 بعد نجاح التشغيل وحفظ الأسرار الأربعة:
 1. احذف السر المؤقت `KEYSTORE_ADMIN_TOKEN` من **Settings → Secrets and variables → Actions**.
 2. ألغِ (Delete/Revoke) الـ Token المؤقت من **Developer settings → Fine-grained tokens**.
-3. من الآن فصاعداً، استخدم Workflow **Build B.souHooLA Android Release APK & AAB** في أي وقت لبناء وتحديث إصدارات موقعة بنفس المفتاح تلقائياً.
+3. جميع عمليات البناء القادمة في **Build B.souHooLA Android Release APK & AAB** ستستخدم نفس المفتاح المحفوظ تلقائياً ولن تُنشئ مفتاحاً جديداً أبداً.
 
 *(اختياري لإشعارات FCM الأصلية: أضف أيضاً ملف `google-services.json` لحزمة `com.bsouhoola.app` محوّلاً إلى Base64 داخل Secret باسم `GOOGLE_SERVICES_JSON`).*

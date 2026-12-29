@@ -72,6 +72,25 @@ def main() -> int:
     # Ask GitHub Actions runner to mask Base64 in case anything unexpected tries to log it
     print(f"::add-mask::{keystore_b64}")
 
+    allow_overwrite = os.environ.get("ALLOW_OVERWRITE_KEYSTORE", "false").lower() == "true"
+    if not allow_overwrite:
+        check_url = f"https://api.github.com/repos/{repo}/actions/secrets/ANDROID_KEYSTORE_BASE64"
+        check_status, _ = _github_request("GET", check_url, token)
+        if check_status == 200:
+            print(
+                "::error::ANDROID_KEYSTORE_BASE64 already exists in GitHub Secrets; refusing to overwrite it. "
+                "Re-run the workflow so it uses the existing saved key.",
+                file=sys.stderr,
+            )
+            return 1
+        if check_status not in (404, 200):
+            print(
+                f"::error::Unable to verify whether ANDROID_KEYSTORE_BASE64 already exists (HTTP {check_status}). "
+                "Ensure KEYSTORE_ADMIN_TOKEN has 'Secrets: Read and write' permission.",
+                file=sys.stderr,
+            )
+            return 1
+
     pub_key_url = f"https://api.github.com/repos/{repo}/actions/secrets/public-key"
     status, body = _github_request("GET", pub_key_url, token)
     if status != 200:

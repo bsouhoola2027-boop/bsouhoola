@@ -24,6 +24,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-release-signing
+  cancel-in-progress: false
+
 jobs:
   sign-and-build-android:
     runs-on: ubuntu-latest
