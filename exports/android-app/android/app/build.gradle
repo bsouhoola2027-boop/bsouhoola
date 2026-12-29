@@ -6,18 +6,20 @@ def hasReleaseKeystore = false
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
     def sf = keystoreProperties.getProperty('storeFile')?.trim()
-    def sp = keystoreProperties.getProperty('storePassword')?.trim()
+    def sp = keystoreProperties.getProperty('storePassword')
     def ka = keystoreProperties.getProperty('keyAlias')?.trim()
-    def kp = keystoreProperties.getProperty('keyPassword')?.trim()
-    if (sf && sp && ka && kp && rootProject.file(sf).exists()) {
+    def kp = keystoreProperties.getProperty('keyPassword')
+    if (sf && sp != null && !sp.isEmpty() && ka && kp != null && !kp.isEmpty() && rootProject.file(sf).exists()) {
         hasReleaseKeystore = true
     } else {
         logger.warn("key.properties found but incomplete or keystore file missing; release build will remain unsigned.")
     }
 }
 
-def appVersionCode = (project.findProperty('versionCode') ?: '1').toInteger()
-def appVersionName = (project.findProperty('versionName') ?: '1.0.0').toString()
+def rawVersionCode = project.findProperty('versionCode')?.toString()?.trim()
+def appVersionCode = (rawVersionCode && rawVersionCode.isInteger() && rawVersionCode.toInteger() > 0) ? rawVersionCode.toInteger() : 1
+def rawVersionName = project.findProperty('versionName')?.toString()?.trim()
+def appVersionName = rawVersionName ?: '1.0.0'
 
 android {
     namespace "com.bsouhoola.app"
@@ -39,9 +41,9 @@ android {
         release {
             if (hasReleaseKeystore) {
                 storeFile rootProject.file(keystoreProperties.getProperty('storeFile').trim())
-                storePassword keystoreProperties.getProperty('storePassword').trim()
+                storePassword keystoreProperties.getProperty('storePassword')
                 keyAlias keystoreProperties.getProperty('keyAlias').trim()
-                keyPassword keystoreProperties.getProperty('keyPassword').trim()
+                keyPassword keystoreProperties.getProperty('keyPassword')
             }
         }
     }

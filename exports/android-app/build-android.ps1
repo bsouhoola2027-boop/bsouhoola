@@ -1,32 +1,35 @@
 $ErrorActionPreference = "Stop"
-Write-Host "=== بسهولة (B.souHoolA) - بناء تطبيق Android APK & AAB ===" -ForegroundColor Cyan
+Write-Host "=== B.souHooLA - بناء تطبيق Android APK & AAB ===" -ForegroundColor Cyan
 
 Write-Host "1) التحقق من Java..."
 java -version
 
-Write-Host "2) تثبيت حزم Capacitor 7..."
+Write-Host "2) تثبيت حزم Capacitor 7.6.11 ومزامنة Android..."
 npm install --no-audit --no-fund
-
-Write-Host "3) مزامنة ملفات الويب (www/) مع مشروع Android..."
 npx cap sync android
+npx cap doctor
 
-Write-Host "4) بناء Debug APK و Release AAB..."
+Write-Host "3) إنشاء مجلد المخرجات release\..."
+New-Item -ItemType Directory -Force -Path release | Out-Null
+
 Push-Location android
 try {
-    .\gradlew.bat assembleDebug bundleRelease --no-daemon
+    if (Test-Path "key.properties") {
+        Write-Host "4) بناء Release APK و Release AAB الموقّعين..."
+        .\gradlew.bat assembleRelease bundleRelease --no-daemon
+        Pop-Location
+        Copy-Item -Force android\app\build\outputs\apk\release\app-release.apk release\bsouhoola-release.apk
+        Copy-Item -Force android\app\build\outputs\bundle\release\app-release.aab release\bsouhoola-release.aab
+        Get-ChildItem release\bsouhoola-release.apk, release\bsouhoola-release.aab
+    } else {
+        Write-Warning "key.properties غير موجود - جاري بناء Debug APK للتثبيت + Release غير موقّع..."
+        .\gradlew.bat assembleDebug assembleRelease bundleRelease --no-daemon
+        Pop-Location
+        Copy-Item -Force android\app\build\outputs\apk\debug\app-debug.apk release\bsouhoola-debug.apk
+        Copy-Item -Force android\app\build\outputs\apk\release\app-release-unsigned.apk release\bsouhoola-release-unsigned.apk
+        Copy-Item -Force android\app\build\outputs\bundle\release\app-release.aab release\bsouhoola-release-unsigned.aab
+        Get-ChildItem release\
+    }
 } finally {
-    Pop-Location
+    if ((Get-Location).Path -like "*\android") { Pop-Location }
 }
-
-Write-Host "5) نسخ الملفات الناتجة إلى مجلد build\..."
-New-Item -ItemType Directory -Force -Path build | Out-Null
-Copy-Item -Force android\app\build\outputs\apk\debug\app-debug.apk build\bsouhoola-debug.apk
-Copy-Item -Force android\app\build\outputs\bundle\release\app-release.aab build\bsouhoola-release.aab
-
-if (-not (Test-Path "android\key.properties")) {
-    Write-Warning "تم بناء AAB غير موقّع. أضف android\key.properties ومفتاح .jks قبل الرفع على Google Play."
-}
-
-Write-Host ""
-Write-Host "=== اكتمل البناء بنجاح ===" -ForegroundColor Green
-Get-ChildItem build\bsouhoola-debug.apk, build\bsouhoola-release.aab
