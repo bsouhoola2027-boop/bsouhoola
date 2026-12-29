@@ -12,4 +12,6 @@ coverage/
 *.pfx
 key.properties
 google-services.json
+*.enc
+
 

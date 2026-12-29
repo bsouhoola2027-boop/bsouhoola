@@ -27,8 +27,8 @@ try {
         return
     }
 
-    if (-not (Test-Path "key.properties")) {
-        Write-Error "ملف android\key.properties غير موجود - تم إيقاف بناء Release الموقّع. راجع android\key.properties.example أو استخدم -DebugOnly لبناء Debug تجريبي."
+    if (-not (Test-Path "key.properties") -or -not (Test-Path "bsouhoola-release.jks")) {
+        Write-Error "ملف android\key.properties أو android\bsouhoola-release.jks غير موجود - تم إيقاف بناء Release الموقّع. شغّل أولاً .\scripts\setup-release-signing.ps1 أو استخدم -DebugOnly لبناء Debug تجريبي."
         exit 1
     }
 

@@ -20,6 +20,19 @@ def rawVersionCode = project.findProperty('versionCode')?.toString()?.trim()
 def appVersionCode = (rawVersionCode && rawVersionCode.isInteger() && rawVersionCode.toInteger() > 0) ? rawVersionCode.toInteger() : 1
 def rawVersionName = project.findProperty('versionName')?.toString()?.trim()
 def appVersionName = rawVersionName ?: '1.0.0'
+def allowUnsignedRelease = project.findProperty('allowUnsignedRelease')?.toString()?.toBoolean() ?: false
+def requestedReleaseTask = gradle.startParameter.taskNames.any { taskName ->
+    def lower = taskName.toLowerCase()
+    lower.contains('assemblerelease') || lower.contains('bundlerelease')
+}
+
+if (requestedReleaseTask && !hasReleaseKeystore && !allowUnsignedRelease) {
+    throw new GradleException(
+        "Release signing is not configured for B.souHooLA. " +
+        "Run scripts/setup-release-signing.sh (Linux/macOS) or scripts/setup-release-signing.ps1 (Windows) " +
+        "to generate or connect android/bsouhoola-release.jks and android/key.properties."
+    )
+}
 
 android {
     namespace "com.bsouhoola.app"

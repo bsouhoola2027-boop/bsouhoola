@@ -1,0 +1,298 @@
+name: Setup Signing & Build B.souHooLA Android Release APK & AAB (Standalone)
+
+on:
+  workflow_dispatch:
+    inputs:
+      generate_keystore_if_missing:
+        description: 'Generate a NEW bsouhoola-release.jks ONLY if ANDROID_KEYSTORE_BASE64 is not set (never enable if already published on Google Play)'
+        required: true
+        type: boolean
+        default: false
+      version_code:
+        description: 'Android versionCode (positive integer, e.g. 1)'
+        required: false
+        default: '1'
+      version_name:
+        description: 'Android versionName (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+
+permissions:
+  contents: read
+
+jobs:
+  sign-and-build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK (API 35)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Verify Node 24, JDK 21, Android SDK, and OpenSSL
+        run: |
+          node -v
+          java -version
+          openssl version
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
+            echo "::error::Android SDK directory not found."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+
+      - name: Install Capacitor 7.6.11 dependencies & sync Android
+        run: |
+          npm install --no-audit --no-fund
+          npx cap sync android
+          npx cap doctor
+
+      - name: Configure & validate Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            umask 077
+            if ! printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '[:space:]' | base64 -d > android/app/google-services.json 2>/dev/null; then
+              echo "::error::Failed to Base64-decode GOOGLE_SERVICES_JSON. Re-encode google-services.json and update the secret."
+              exit 1
+            fi
+            node scripts/validate-google-services.mjs
+            echo "FCM_STATUS=CONFIGURED" >> "$GITHUB_ENV"
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON secret is not set; native FCM push plugin skipped until added."
+            echo "FCM_STATUS=MISSING_SECRET" >> "$GITHUB_ENV"
+          fi
+
+      - name: Load existing JKS or securely generate new bsouhoola-release.jks
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ALLOW_GENERATE: ${{ inputs.generate_keystore_if_missing }}
+          REPO_IS_PRIVATE: ${{ github.event.repository.private }}
+          KEY_DNAME: 'CN=B.souHooLA, OU=Mobile, O=B.souHooLA, L=Cairo, ST=Cairo, C=EG'
+        run: |
+          umask 077
+          mkdir -p release
+
+          MISSING_CREDS=""
+          if [ -z "$STORE_PASSWORD" ]; then
+            MISSING_CREDS="$MISSING_CREDS ANDROID_STORE_PASSWORD"
+          fi
+          if [ -z "$KEY_ALIAS" ]; then
+            MISSING_CREDS="$MISSING_CREDS ANDROID_KEY_ALIAS"
+          fi
+
+          if [ -n "$MISSING_CREDS" ]; then
+            echo "::error::Missing required GitHub Secret(s):$MISSING_CREDS — Add them in Settings -> Secrets and variables -> Actions."
+            echo "## B.souHooLA Signing Setup Error" >> "$GITHUB_STEP_SUMMARY"
+            echo "Missing required GitHub Secret(s):$MISSING_CREDS" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          if [ -z "$KEY_PASSWORD" ]; then
+            KEY_PASSWORD="$STORE_PASSWORD"
+          fi
+
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Using existing ANDROID_KEYSTORE_BASE64 secret (no new key will be generated)."
+            if ! printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/bsouhoola-release.jks 2>/dev/null; then
+              echo "::error::Failed to Base64-decode ANDROID_KEYSTORE_BASE64."
+              exit 1
+            fi
+            if [ ! -s android/bsouhoola-release.jks ]; then
+              echo "::error::Decoded keystore file is empty. Check ANDROID_KEYSTORE_BASE64."
+              exit 1
+            fi
+            echo "KEYSTORE_GENERATED=false" >> "$GITHUB_ENV"
+          elif [ "$ALLOW_GENERATE" = "true" ]; then
+            if [ "${#STORE_PASSWORD}" -lt 6 ]; then
+              echo "::error::ANDROID_STORE_PASSWORD must be at least 6 characters to generate a JKS keystore."
+              exit 1
+            fi
+            if [ "$KEY_PASSWORD" != "$STORE_PASSWORD" ]; then
+              echo "::notice::PKCS12 keystores use one password for store and key; using ANDROID_STORE_PASSWORD for both."
+              KEY_PASSWORD="$STORE_PASSWORD"
+            fi
+            if [ "$REPO_IS_PRIVATE" != "true" ]; then
+              echo "::warning::Repository is public. Download the encrypted backup immediately, store it offline, delete the artifact, and prefer running scripts/setup-release-signing.sh locally for maximum security."
+            fi
+
+            echo "No ANDROID_KEYSTORE_BASE64 secret found. Generating new android/bsouhoola-release.jks (PKCS12 / RSA 2048)..."
+            export STORE_PASSWORD KEY_PASSWORD
+            keytool -genkeypair \
+              -keystore android/bsouhoola-release.jks \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "$KEY_ALIAS" \
+              -storepass:env STORE_PASSWORD \
+              -keypass:env KEY_PASSWORD \
+              -dname "$KEY_DNAME" >/dev/null
+
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+              -in android/bsouhoola-release.jks \
+              -out release/bsouhoola-release.jks.enc \
+              -pass env:STORE_PASSWORD
+
+            echo "KEYSTORE_GENERATED=true" >> "$GITHUB_ENV"
+          else
+            echo "::error::ANDROID_KEYSTORE_BASE64 is missing and generate_keystore_if_missing is false. Add your existing key secret or re-run with generate_keystore_if_missing=true ONLY for a brand-new unpublished app."
+            exit 1
+          fi
+
+          if ! keytool -list -keystore android/bsouhoola-release.jks -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Failed to open keystore alias. Verify ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, and ANDROID_KEY_ALIAS."
+            exit 1
+          fi
+          if ! keytool -list -v -keystore android/bsouhoola-release.jks -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" 2>/dev/null | grep -q "PrivateKeyEntry"; then
+            echo "::error::Keystore alias does not reference a PrivateKeyEntry."
+            exit 1
+          fi
+
+          echo "### Signing Certificate Fingerprints (Public)" >> "$GITHUB_STEP_SUMMARY"
+          keytool -list -v -keystore android/bsouhoola-release.jks -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" 2>/dev/null | grep -E "Alias name:|Entry type:|Valid from:|SHA1:|SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
+
+          export STORE_PASSWORD KEY_ALIAS KEY_PASSWORD STORE_FILE_NAME="bsouhoola-release.jks"
+          node scripts/write-key-properties.mjs
+
+      - name: Upload encrypted JKS backup (only when newly generated)
+        id: upload_enc_key
+        if: env.KEYSTORE_GENERATED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-encrypted-keystore-backup
+          path: release/bsouhoola-release.jks.enc
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Build Signed Release APK & AAB with Gradle 8.11.1
+        working-directory: android
+        env:
+          VER_CODE: ${{ inputs.version_code || '1' }}
+          VER_NAME: ${{ inputs.version_name || '1.0.0' }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease bundleRelease -PversionCode="$VER_CODE" -PversionName="$VER_NAME" --no-daemon --stacktrace
+
+      - name: Strictly verify APK & AAB signatures and matching fingerprints
+        run: |
+          mkdir -p release
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          AAB_SRC="android/app/build/outputs/bundle/release/app-release.aab"
+
+          if [ ! -s "$APK_SRC" ]; then
+            echo "::error::Signed release APK not found at $APK_SRC."
+            exit 1
+          fi
+          if [ ! -s "$AAB_SRC" ]; then
+            echo "::error::Signed release AAB not found at $AAB_SRC."
+            exit 1
+          fi
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found inside ANDROID_HOME/build-tools."
+            exit 1
+          fi
+
+          cp "$APK_SRC" release/bsouhoola-release.apk
+          cp "$AAB_SRC" release/bsouhoola-release.aab
+
+          APK_CERTS="$("$APKSIGNER" verify --print-certs release/bsouhoola-release.apk)"
+          printf '%s\n' "$APK_CERTS"
+          APK_FP="$(printf '%s\n' "$APK_CERTS" | grep -i 'SHA-256 digest:' | head -n1 | awk -F': ' '{print tolower($2)}' | tr -d ': ')"
+
+          if ! jarsigner -verify release/bsouhoola-release.aab | grep -q "jar verified"; then
+            echo "::error::AAB signature verification failed!"
+            exit 1
+          fi
+
+          AAB_CERT="$(keytool -printcert -jarfile release/bsouhoola-release.aab)"
+          AAB_FP="$(printf '%s\n' "$AAB_CERT" | grep -i 'SHA256:' | head -n1 | awk -F'SHA256:' '{print tolower($2)}' | tr -d ': ')"
+
+          if [ -n "$APK_FP" ] && [ -n "$AAB_FP" ] && [ "$APK_FP" != "$AAB_FP" ]; then
+            echo "::error::APK and AAB signing certificate SHA-256 fingerprints do not match!"
+            exit 1
+          fi
+
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "## B.souHooLA Android Signed Release Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **App Name:** \`B.souHooLA\` | **Package:** \`com.bsouhoola.app\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Firebase \`google-services.json\`:** \`$FCM_STATUS\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Keystore newly generated:** \`$KEYSTORE_GENERATED\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Release Signing:** \`SIGNED (Verified & Fingerprint Matched)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| File | Size | SHA-256 |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for f in release/bsouhoola-release.apk release/bsouhoola-release.aab; do
+            SZ=$(du -h "$f" | cut -f1)
+            SHA=$(sha256sum "$f" | cut -d' ' -f1)
+            echo "| \`$(basename "$f")\` | $SZ | \`$SHA\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload Signed Release APK
+        id: upload_apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-release-apk
+          path: release/bsouhoola-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Signed Release AAB (Google Play Ready)
+        id: upload_aab
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-release-aab
+          path: release/bsouhoola-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Write Artifact download links & save instructions
+        env:
+          APK_URL: ${{ steps.upload_apk.outputs.artifact-url }}
+          AAB_URL: ${{ steps.upload_aab.outputs.artifact-url }}
+          ENC_URL: ${{ steps.upload_enc_key.outputs.artifact-url }}
+        run: |
+          echo "Signed Release APK URL: $APK_URL"
+          echo "Signed Release AAB URL: $AAB_URL"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Download Artifacts" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Signed Release APK:** $APK_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Signed Release AAB (Google Play):** $AAB_URL" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$KEYSTORE_GENERATED" = "true" ] && [ -n "$ENC_URL" ]; then
+            echo "- **Encrypted Keystore Backup (expires in 1 day — save offline & delete!):** $ENC_URL" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### How to save the newly generated JKS permanently" >> "$GITHUB_STEP_SUMMARY"
+            echo "1. Decrypt locally using the value of \`ANDROID_STORE_PASSWORD\`:" >> "$GITHUB_STEP_SUMMARY"
+            echo "   \`openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in bsouhoola-release.jks.enc -out bsouhoola-release.jks\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "2. Encode to Base64 and save it as GitHub Secret \`ANDROID_KEYSTORE_BASE64\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "3. Delete the \`bsouhoola-encrypted-keystore-backup\` artifact from GitHub Actions and store \`bsouhoola-release.jks\` safely offline." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Clean up temporary decoded signing and Firebase files
+        if: always()
+        run: |
+          rm -f android/bsouhoola-release.jks android/key.properties android/app/google-services.json release/bsouhoola-release.jks.enc

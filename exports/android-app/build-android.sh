@@ -24,9 +24,9 @@ if [ "$MODE" = "--debug-only" ]; then
   exit 0
 fi
 
-if [ ! -f "android/key.properties" ]; then
-  echo "خطأ: ملف android/key.properties غير موجود — تم إيقاف بناء Release الموقّع."
-  echo "أضف بيانات المفتاح الأصلي داخل android/key.properties (راجع android/key.properties.example)، أو مرّر --debug-only لبناء Debug تجريبي."
+if [ ! -f "android/key.properties" ] || [ ! -f "android/bsouhoola-release.jks" ]; then
+  echo "خطأ: ملف android/key.properties أو android/bsouhoola-release.jks غير موجود — تم إيقاف بناء Release الموقّع."
+  echo "شغّل أولاً: bash scripts/setup-release-signing.sh (أو مرّر --debug-only لبناء Debug تجريبي)."
   exit 1
 fi
 
