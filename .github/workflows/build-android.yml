@@ -51,8 +51,9 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Verify JDK 21, Android SDK paths, and accept licenses
+      - name: Verify Node 24, JDK 21, Android SDK paths, and accept licenses
         run: |
+          node -v
           java -version
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
@@ -87,15 +88,7 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '[:space:]' | base64 -d > android/app/google-services.json
-            node -e "
-              const gs = JSON.parse(require('fs').readFileSync('android/app/google-services.json', 'utf8'));
-              const pkgs = (gs.client || []).map(c => c.client_info?.android_client_info?.package_name).filter(Boolean);
-              if (!pkgs.includes('com.bsouhoola.app')) {
-                console.error('google-services.json missing com.bsouhoola.app. Found:', pkgs);
-                process.exit(1);
-              }
-              console.log('Validated google-services.json for com.bsouhoola.app');
-            "
+            node scripts/validate-google-services.mjs
             echo "FCM_STATUS=CONFIGURED" >> "$GITHUB_ENV"
           else
             echo "::warning::GOOGLE_SERVICES_JSON secret is not set; native FCM push plugin skipped until added."
@@ -110,49 +103,46 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/bsouhoola-release.jks
-            if [ ! -s android/bsouhoola-release.jks ]; then
-              echo "::error::Decoded keystore file is empty. Check ANDROID_KEYSTORE_BASE64."
-              exit 1
-            fi
-            keytool -list -keystore android/bsouhoola-release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
-            node << 'EOF'
-              const fs = require('fs');
-              const esc = (v) => String(v)
-                .replace(/\\/g, '\\\\')
-                .replace(/\r/g, '\\r')
-                .replace(/\n/g, '\\n')
-                .replace(/:/g, '\\:')
-                .replace(/=/g, '\\=')
-                .replace(/#/g, '\\#')
-                .replace(/!/g, '\\!');
-              const lines = [
-                'storeFile=bsouhoola-release.jks',
-                'storePassword=' + esc(process.env.STORE_PASSWORD),
-                'keyAlias=' + esc(process.env.KEY_ALIAS),
-                'keyPassword=' + esc(process.env.KEY_PASSWORD),
-              ];
-              fs.writeFileSync('android/key.properties', lines.join('\n') + '\n', 'utf8');
-            EOF
-            echo "SIGNING_STATUS=SIGNED" >> "$GITHUB_ENV"
-          else
-            echo "::warning::Release keystore secrets are missing. Building installable debug APK + clearly labeled unsigned release files."
-            echo "SIGNING_STATUS=UNSIGNED" >> "$GITHUB_ENV"
+          MISSING=""
+          if [ -z "$KEYSTORE_B64" ]; then
+            MISSING="$MISSING ANDROID_KEYSTORE_BASE64"
+          fi
+          if [ -z "$STORE_PASSWORD" ]; then
+            MISSING="$MISSING ANDROID_STORE_PASSWORD"
+          fi
+          if [ -z "$KEY_ALIAS" ]; then
+            MISSING="$MISSING ANDROID_KEY_ALIAS"
+          fi
+          if [ -z "$KEY_PASSWORD" ]; then
+            MISSING="$MISSING ANDROID_KEY_PASSWORD"
           fi
 
-      - name: Build Android APK & AAB with Gradle 8.11.1
+          if [ -n "$MISSING" ]; then
+            echo "::error::Missing required signing secret(s):$MISSING — Signed Release APK/AAB cannot succeed."
+            echo "## B.souHooLA Android Signing Error" >> "$GITHUB_STEP_SUMMARY"
+            echo "Missing GitHub Actions secret(s): \`$MISSING\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "SIGNING_STATUS=MISSING_SECRETS" >> "$GITHUB_ENV"
+            exit 1
+          fi
+
+          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/bsouhoola-release.jks
+          if [ ! -s android/bsouhoola-release.jks ]; then
+            echo "::error::Decoded keystore file is empty. Check ANDROID_KEYSTORE_BASE64."
+            exit 1
+          fi
+
+          keytool -list -keystore android/bsouhoola-release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          node scripts/write-key-properties.mjs
+          echo "SIGNING_STATUS=SIGNED" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK & AAB with Gradle 8.11.1
         working-directory: exports/android-app/android
         env:
           VER_CODE: ${{ github.event.inputs.version_code || '1' }}
           VER_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
         run: |
           chmod +x ./gradlew
-          if [ "$SIGNING_STATUS" = "SIGNED" ]; then
-            ./gradlew assembleRelease bundleRelease -PversionCode="$VER_CODE" -PversionName="$VER_NAME" --no-daemon --stacktrace
-          else
-            ./gradlew assembleDebug assembleRelease bundleRelease -PversionCode="$VER_CODE" -PversionName="$VER_NAME" --no-daemon --stacktrace
-          fi
+          ./gradlew assembleRelease bundleRelease -PversionCode="$VER_CODE" -PversionName="$VER_NAME" --no-daemon --stacktrace
 
       - name: Strictly verify signatures, collect outputs into release/, and write summary
         working-directory: exports/android-app
@@ -160,40 +150,31 @@ jobs:
           mkdir -p release
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)"
 
-          echo "## B.souHooLA Android Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          cp android/app/build/outputs/apk/release/app-release.apk release/bsouhoola-release.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab release/bsouhoola-release.aab
+
+          "$APKSIGNER" verify --print-certs release/bsouhoola-release.apk
+          jarsigner -verify release/bsouhoola-release.aab | grep -q "jar verified" || {
+            echo "::error::AAB signature verification failed!"
+            exit 1
+          }
+
+          echo "## B.souHooLA Android Signed Release Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "- **App Name:** \`B.souHooLA\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Package ID:** \`com.bsouhoola.app\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **SDK:** \`compileSdk 35 / targetSdk 35 / minSdk 23\` | **JDK:** \`21\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **SDK:** \`compileSdk 35 / targetSdk 35 / minSdk 23\` | **JDK:** \`21\` | **Node:** \`24\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Firebase \`google-services.json\`:** \`$FCM_STATUS\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Release Signing:** \`$SIGNING_STATUS\`" >> "$GITHUB_STEP_SUMMARY"
-
-          if [ "$SIGNING_STATUS" = "SIGNED" ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk release/bsouhoola-release.apk
-            cp android/app/build/outputs/bundle/release/app-release.aab release/bsouhoola-release.aab
-            "$APKSIGNER" verify --print-certs release/bsouhoola-release.apk
-            jarsigner -verify release/bsouhoola-release.aab | grep -q "jar verified" || {
-              echo "::error::AAB signature verification failed!"
-              exit 1
-            }
-            echo "### Final Signed Outputs (\`exports/android-app/release/\`)" >> "$GITHUB_STEP_SUMMARY"
-          else
-            cp android/app/build/outputs/apk/debug/app-debug.apk release/bsouhoola-debug.apk
-            cp android/app/build/outputs/apk/release/app-release-unsigned.apk release/bsouhoola-release-unsigned.apk
-            cp android/app/build/outputs/bundle/release/app-release.aab release/bsouhoola-release-unsigned.aab
-            echo "### Outputs (Unsigned — Add 4 Signing Secrets for Signed Google Play Release)" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
+          echo "- **Release Signing:** \`SIGNED (Verified)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "| File | Size | SHA-256 |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          for f in release/*.apk release/*.aab; do
-            [ -f "$f" ] || continue
+          for f in release/bsouhoola-release.apk release/bsouhoola-release.aab; do
             SZ=$(du -h "$f" | cut -f1)
             SHA=$(sha256sum "$f" | cut -d' ' -f1)
             echo "| \`$(basename "$f")\` | $SZ | \`$SHA\` |" >> "$GITHUB_STEP_SUMMARY"
           done
 
       - name: Upload Signed Release APK
-        if: env.SIGNING_STATUS == 'SIGNED'
         uses: actions/upload-artifact@v4
         with:
           name: bsouhoola-release-apk
@@ -202,30 +183,9 @@ jobs:
           retention-days: 30
 
       - name: Upload Signed Release AAB (Google Play Ready)
-        if: env.SIGNING_STATUS == 'SIGNED'
         uses: actions/upload-artifact@v4
         with:
           name: bsouhoola-release-aab
           path: exports/android-app/release/bsouhoola-release.aab
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Installable Debug APK (Testing)
-        if: env.SIGNING_STATUS != 'SIGNED'
-        uses: actions/upload-artifact@v4
-        with:
-          name: bsouhoola-debug-apk-installable
-          path: exports/android-app/release/bsouhoola-debug.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload Unsigned Release APK & AAB
-        if: env.SIGNING_STATUS != 'SIGNED'
-        uses: actions/upload-artifact@v4
-        with:
-          name: bsouhoola-release-unsigned
-          path: |
-            exports/android-app/release/bsouhoola-release-unsigned.apk
-            exports/android-app/release/bsouhoola-release-unsigned.aab
           if-no-files-found: error
           retention-days: 30
