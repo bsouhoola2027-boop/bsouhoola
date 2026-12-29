@@ -123,9 +123,10 @@ jobs:
           fi
 
           if [ -n "$MISSING" ]; then
-            echo "::error::Missing required signing secret(s):$MISSING — Signed Release APK/AAB build stopped."
+            echo "::error::Missing required signing secret(s):$MISSING — Signed Release APK/AAB build stopped. Run 'Setup Signing & Build' workflow (see exports/android-app/MOBILE_SIGNING_SETUP_AR.md) to set them up from your phone."
             echo "## B.souHooLA Android Signing Error" >> "$GITHUB_STEP_SUMMARY"
             echo "Missing GitHub Actions secret(s):$MISSING" >> "$GITHUB_STEP_SUMMARY"
+            echo "See \`exports/android-app/MOBILE_SIGNING_SETUP_AR.md\` for phone-only automatic setup." >> "$GITHUB_STEP_SUMMARY"
             echo "SIGNING_STATUS=MISSING_SECRETS" >> "$GITHUB_ENV"
             exit 1
           fi

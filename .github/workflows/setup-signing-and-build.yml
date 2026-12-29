@@ -4,10 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       generate_keystore_if_missing:
-        description: 'Generate a NEW bsouhoola-release.jks ONLY if ANDROID_KEYSTORE_BASE64 is not set (never enable if already published on Google Play)'
+        description: 'Generate a NEW bsouhoola-release.jks ONLY if ANDROID_KEYSTORE_BASE64 is missing (never enable if already published on Google Play)'
         required: true
         type: boolean
         default: false
+      preferred_key_alias:
+        description: 'Key alias when generating a new keystore (non-secret, default: bsouhoola)'
+        required: false
+        default: 'bsouhoola'
       version_code:
         description: 'Android versionCode (positive integer, e.g. 1)'
         required: false
@@ -38,6 +42,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+
+      - name: Setup Python 3 (for automatic GitHub Secrets encryption)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - name: Setup Android SDK (API 35)
         uses: android-actions/setup-android@v3
@@ -94,40 +103,41 @@ jobs:
             echo "FCM_STATUS=MISSING_SECRET" >> "$GITHUB_ENV"
           fi
 
-      - name: Load existing JKS or securely generate new bsouhoola-release.jks
+      - name: Load existing JKS or securely generate new bsouhoola-release.jks (Phone-Only Compatible)
         working-directory: exports/android-app
         env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_ADMIN_TOKEN: ${{ secrets.KEYSTORE_ADMIN_TOKEN }}
           ALLOW_GENERATE: ${{ inputs.generate_keystore_if_missing }}
+          PREFERRED_ALIAS: ${{ inputs.preferred_key_alias || 'bsouhoola' }}
           REPO_IS_PRIVATE: ${{ github.event.repository.private }}
           KEY_DNAME: 'CN=B.souHooLA, OU=Mobile, O=B.souHooLA, L=Cairo, ST=Cairo, C=EG'
         run: |
           umask 077
           mkdir -p release
-
-          MISSING_CREDS=""
-          if [ -z "$STORE_PASSWORD" ]; then
-            MISSING_CREDS="$MISSING_CREDS ANDROID_STORE_PASSWORD"
-          fi
-          if [ -z "$KEY_ALIAS" ]; then
-            MISSING_CREDS="$MISSING_CREDS ANDROID_KEY_ALIAS"
-          fi
-
-          if [ -n "$MISSING_CREDS" ]; then
-            echo "::error::Missing required GitHub Secret(s):$MISSING_CREDS — Add them in Settings -> Secrets and variables -> Actions."
-            echo "## B.souHooLA Signing Setup Error" >> "$GITHUB_STEP_SUMMARY"
-            echo "Missing required GitHub Secret(s):$MISSING_CREDS" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-
-          if [ -z "$KEY_PASSWORD" ]; then
-            KEY_PASSWORD="$STORE_PASSWORD"
-          fi
+          echo "KEYSTORE_GENERATED=false" >> "$GITHUB_ENV"
+          echo "SECRETS_AUTO_SAVED=false" >> "$GITHUB_ENV"
+          echo "ENCRYPTED_BACKUP_CREATED=false" >> "$GITHUB_ENV"
 
           if [ -n "$KEYSTORE_B64" ]; then
+            MISSING_EXISTING=""
+            if [ -z "$STORE_PASSWORD" ]; then
+              MISSING_EXISTING="$MISSING_EXISTING ANDROID_STORE_PASSWORD"
+            fi
+            if [ -z "$KEY_ALIAS" ]; then
+              MISSING_EXISTING="$MISSING_EXISTING ANDROID_KEY_ALIAS"
+            fi
+            if [ -n "$MISSING_EXISTING" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is set, but missing secret(s):$MISSING_EXISTING."
+              exit 1
+            fi
+            if [ -z "$KEY_PASSWORD" ]; then
+              KEY_PASSWORD="$STORE_PASSWORD"
+            fi
             echo "Using existing ANDROID_KEYSTORE_BASE64 secret (no new key will be generated)."
             if ! printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > android/bsouhoola-release.jks 2>/dev/null; then
               echo "::error::Failed to Base64-decode ANDROID_KEYSTORE_BASE64."
@@ -137,22 +147,36 @@ jobs:
               echo "::error::Decoded keystore file is empty. Check ANDROID_KEYSTORE_BASE64."
               exit 1
             fi
-            echo "KEYSTORE_GENERATED=false" >> "$GITHUB_ENV"
           elif [ "$ALLOW_GENERATE" = "true" ]; then
-            if [ "${#STORE_PASSWORD}" -lt 6 ]; then
-              echo "::error::ANDROID_STORE_PASSWORD must be at least 6 characters to generate a JKS keystore."
+            if [ -z "$KEYSTORE_ADMIN_TOKEN" ] && [ -z "$STORE_PASSWORD" ]; then
+              echo "::error::Phone-only setup requires EITHER secret KEYSTORE_ADMIN_TOKEN (recommended — auto-saves all 4 secrets with zero laptop) OR secret ANDROID_STORE_PASSWORD. See exports/android-app/MOBILE_SIGNING_SETUP_AR.md."
+              echo "## B.souHooLA Mobile Signing Setup Required" >> "$GITHUB_STEP_SUMMARY"
+              echo "Add **ONE** of the following in **Settings -> Secrets and variables -> Actions**:" >> "$GITHUB_STEP_SUMMARY"
+              echo "- **Option A (Recommended from phone — zero laptop/terminal):** Add temporary fine-grained token secret \`KEYSTORE_ADMIN_TOKEN\` with **Secrets: Read and write** permission for this repo. This workflow will generate \`bsouhoola-release.jks\` + strong random password and auto-save all 4 secrets (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_STORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`). Delete \`KEYSTORE_ADMIN_TOKEN\` afterward." >> "$GITHUB_STEP_SUMMARY"
+              echo "- **Option B (Manual encrypted backup):** Add \`ANDROID_STORE_PASSWORD\` (min 6 chars) and \`ANDROID_KEY_ALIAS\` (e.g. \`bsouhoola\`). The workflow will generate the JKS and upload an AES-256 encrypted backup artifact." >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
-            if [ "$KEY_PASSWORD" != "$STORE_PASSWORD" ]; then
-              echo "::notice::PKCS12 keystores use one password for store and key; using ANDROID_STORE_PASSWORD for both."
-              KEY_PASSWORD="$STORE_PASSWORD"
-            fi
-            if [ "$REPO_IS_PRIVATE" != "true" ]; then
-              echo "::warning::Repository is public. Download the encrypted backup immediately, store it offline, delete the artifact, and prefer running scripts/setup-release-signing.sh locally for maximum security."
-            fi
 
-            echo "No ANDROID_KEYSTORE_BASE64 secret found. Generating new android/bsouhoola-release.jks (PKCS12 / RSA 2048)..."
-            export STORE_PASSWORD KEY_PASSWORD
+            if [ -z "$KEY_ALIAS" ]; then
+              KEY_ALIAS="$PREFERRED_ALIAS"
+            fi
+            if [ -z "$STORE_PASSWORD" ]; then
+              STORE_PASSWORD="$(openssl rand -base64 24 | tr -d '/+=\n' | cut -c1-28)"
+              echo "::add-mask::$STORE_PASSWORD"
+              echo "Generated cryptographically strong keystore password (masked & never printed)."
+            fi
+            if [ "${#STORE_PASSWORD}" -lt 6 ]; then
+              echo "::error::ANDROID_STORE_PASSWORD must be at least 6 characters."
+              exit 1
+            fi
+            if [ "$KEY_PASSWORD" != "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+              echo "::notice::PKCS12 keystores use one password for store and key; using store password for both."
+            fi
+            KEY_PASSWORD="$STORE_PASSWORD"
+            echo "::add-mask::$KEY_PASSWORD"
+
+            echo "No ANDROID_KEYSTORE_BASE64 found. Generating new android/bsouhoola-release.jks (PKCS12 / RSA 2048)..."
+            export STORE_PASSWORD KEY_PASSWORD KEY_ALIAS
             keytool -genkeypair \
               -keystore android/bsouhoola-release.jks \
               -storetype PKCS12 \
@@ -163,15 +187,26 @@ jobs:
               -storepass:env STORE_PASSWORD \
               -keypass:env KEY_PASSWORD \
               -dname "$KEY_DNAME" >/dev/null
-
-            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
-              -in android/bsouhoola-release.jks \
-              -out release/bsouhoola-release.jks.enc \
-              -pass env:STORE_PASSWORD
-
             echo "KEYSTORE_GENERATED=true" >> "$GITHUB_ENV"
+
+            if [ -n "$KEYSTORE_ADMIN_TOKEN" ]; then
+              echo "Auto-saving all 4 signing secrets to GitHub Actions Secrets via API..."
+              python3 -m pip install --quiet --no-input pynacl
+              export KEYSTORE_PATH="android/bsouhoola-release.jks"
+              python3 scripts/save-github-secrets.py
+              echo "SECRETS_AUTO_SAVED=true" >> "$GITHUB_ENV"
+            else
+              if [ "$REPO_IS_PRIVATE" != "true" ]; then
+                echo "::warning::Repository is public. Download the encrypted backup immediately, store it safely, delete the artifact, and prefer using KEYSTORE_ADMIN_TOKEN for direct GitHub Secrets storage."
+              fi
+              openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+                -in android/bsouhoola-release.jks \
+                -out release/bsouhoola-release.jks.enc \
+                -pass env:STORE_PASSWORD
+              echo "ENCRYPTED_BACKUP_CREATED=true" >> "$GITHUB_ENV"
+            fi
           else
-            echo "::error::ANDROID_KEYSTORE_BASE64 is missing and generate_keystore_if_missing is false. Add your existing key secret or re-run with generate_keystore_if_missing=true ONLY for a brand-new unpublished app."
+            echo "::error::ANDROID_KEYSTORE_BASE64 is missing and generate_keystore_if_missing is false. Add your existing secrets or re-run with generate_keystore_if_missing=true ONLY for a brand-new unpublished app."
             exit 1
           fi
 
@@ -190,9 +225,9 @@ jobs:
           export STORE_PASSWORD KEY_ALIAS KEY_PASSWORD STORE_FILE_NAME="bsouhoola-release.jks"
           node scripts/write-key-properties.mjs
 
-      - name: Upload encrypted JKS backup (only when newly generated)
+      - name: Upload encrypted JKS backup (only when auto-save token was not used)
         id: upload_enc_key
-        if: env.KEYSTORE_GENERATED == 'true'
+        if: env.ENCRYPTED_BACKUP_CREATED == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: bsouhoola-encrypted-keystore-backup
@@ -256,6 +291,7 @@ jobs:
           echo "- **App Name:** \`B.souHooLA\` | **Package:** \`com.bsouhoola.app\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Firebase \`google-services.json\`:** \`$FCM_STATUS\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Keystore newly generated:** \`$KEYSTORE_GENERATED\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **4 Signing Secrets auto-saved to GitHub:** \`$SECRETS_AUTO_SAVED\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Release Signing:** \`SIGNED (Verified & Fingerprint Matched)\`" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "| File | Size | SHA-256 |" >> "$GITHUB_STEP_SUMMARY"
@@ -284,7 +320,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Write Artifact download links & save instructions
+      - name: Write Artifact download links & next-step reminders
         env:
           APK_URL: ${{ steps.upload_apk.outputs.artifact-url }}
           AAB_URL: ${{ steps.upload_aab.outputs.artifact-url }}
@@ -296,14 +332,20 @@ jobs:
           echo "### Download Artifacts" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Signed Release APK:** $APK_URL" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Signed Release AAB (Google Play):** $AAB_URL" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$KEYSTORE_GENERATED" = "true" ] && [ -n "$ENC_URL" ]; then
-            echo "- **Encrypted Keystore Backup (expires in 1 day — save offline & delete!):** $ENC_URL" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$SECRETS_AUTO_SAVED" = "true" ]; then
             echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "### How to save the newly generated JKS permanently" >> "$GITHUB_STEP_SUMMARY"
-            echo "1. Decrypt locally using the value of \`ANDROID_STORE_PASSWORD\`:" >> "$GITHUB_STEP_SUMMARY"
-            echo "   \`openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in bsouhoola-release.jks.enc -out bsouhoola-release.jks\`" >> "$GITHUB_STEP_SUMMARY"
-            echo "2. Encode to Base64 and save it as GitHub Secret \`ANDROID_KEYSTORE_BASE64\`." >> "$GITHUB_STEP_SUMMARY"
-            echo "3. Delete the \`bsouhoola-encrypted-keystore-backup\` artifact from GitHub Actions and store \`bsouhoola-release.jks\` safely offline." >> "$GITHUB_STEP_SUMMARY"
+            echo "### Done! Auto-saved all 4 GitHub Secrets" >> "$GITHUB_STEP_SUMMARY"
+            echo "- \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_STORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, and \`ANDROID_KEY_PASSWORD\` are now stored in **GitHub Actions Secrets**." >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Security step:** Delete/revoke your temporary \`KEYSTORE_ADMIN_TOKEN\` secret & GitHub token now." >> "$GITHUB_STEP_SUMMARY"
+            echo "- Future runs of **Build B.souHooLA Android Release APK & AAB** will automatically sign APK & AAB with this exact key." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$ENCRYPTED_BACKUP_CREATED" = "true" ] && [ -n "$ENC_URL" ]; then
+            echo "- **Encrypted Keystore Backup (expires in 1 day):** $ENC_URL" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Save your newly generated JKS" >> "$GITHUB_STEP_SUMMARY"
+            echo "1. Decrypt locally with \`ANDROID_STORE_PASSWORD\`: \`openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in bsouhoola-release.jks.enc -out bsouhoola-release.jks\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "2. Encode to Base64 and save as GitHub Secret \`ANDROID_KEYSTORE_BASE64\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "3. Delete the backup artifact from GitHub Actions." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Clean up temporary decoded signing and Firebase files
