@@ -31,6 +31,7 @@ if [ ! -f "android/key.properties" ] || [ ! -f "android/bsouhoola-release.jks" ]
 fi
 
 echo "4) بناء Release APK + Release AAB الموقّعين..."
+rm -rf android/app/build/outputs/apk/release android/app/build/outputs/bundle/release
 env --chdir=android ./gradlew assembleRelease bundleRelease --no-daemon
 
 APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
@@ -47,7 +48,11 @@ cp "$AAB_SRC" release/bsouhoola-release.aab
 if [ -n "${ANDROID_HOME:-}" ]; then
   APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n1)"
   if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
-    "$APKSIGNER" verify --print-certs release/bsouhoola-release.apk
+    KEYSTORE_PATH="android/bsouhoola-release.jks" \
+    APK_PATH="release/bsouhoola-release.apk" \
+    AAB_PATH="release/bsouhoola-release.aab" \
+    APKSIGNER_PATH="$APKSIGNER" \
+    node scripts/verify-signatures.mjs
   fi
 fi
 

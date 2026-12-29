@@ -53,10 +53,15 @@ android {
     signingConfigs {
         release {
             if (hasReleaseKeystore) {
-                storeFile rootProject.file(keystoreProperties.getProperty('storeFile').trim())
+                def sf = keystoreProperties.getProperty('storeFile').trim()
+                def ka = keystoreProperties.getProperty('keyAlias').trim()
+                storeFile rootProject.file(sf)
                 storePassword keystoreProperties.getProperty('storePassword')
-                keyAlias keystoreProperties.getProperty('keyAlias').trim()
+                keyAlias ka
                 keyPassword keystoreProperties.getProperty('keyPassword')
+                enableV1Signing true
+                enableV2Signing true
+                logger.lifecycle("B.souHooLA Release signing unified for APK & AAB using keystore '${sf}' (alias: '${ka}').")
             }
         }
     }
