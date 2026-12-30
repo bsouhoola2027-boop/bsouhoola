@@ -245,9 +245,11 @@ jobs:
       - name: Build Signed Release APK & AAB with Gradle 8.11.1
         working-directory: exports/android-app/android
         env:
-          VER_CODE: ${{ github.event.inputs.version_code || '1' }}
+          VER_CODE: ${{ github.event.inputs.version_code || github.run_number }}
           VER_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
         run: |
+          echo "VER_CODE=$VER_CODE" >> "$GITHUB_ENV"
+          echo "VER_NAME=$VER_NAME" >> "$GITHUB_ENV"
           rm -rf app/build/outputs/apk/release app/build/outputs/bundle/release
           chmod +x ./gradlew
           ./gradlew assembleRelease bundleRelease -PversionCode="$VER_CODE" -PversionName="$VER_NAME" --no-daemon --stacktrace
@@ -292,6 +294,7 @@ jobs:
           echo "## B.souHooLA Android Signed Release Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "- **App Name:** \`B.souHooLA\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Package ID:** \`com.bsouhoola.app\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Version:** \`v$VER_NAME\` (\`versionCode=$VER_CODE\`)" >> "$GITHUB_STEP_SUMMARY"
           echo "- **SDK:** \`compileSdk 35 / targetSdk 35 / minSdk 23\` | **JDK:** \`21\` | **Node:** \`24\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Firebase \`google-services.json\`:** \`$FCM_STATUS\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Keystore newly generated (one-time):** \`$KEYSTORE_GENERATED\`" >> "$GITHUB_STEP_SUMMARY"
@@ -337,6 +340,7 @@ jobs:
           body: |
             B.souHooLA Signed Android Release APK & Google Play AAB (verified matching SHA-256 certificate across Keystore, APK & AAB).
             - **Package ID:** `com.bsouhoola.app`
+            - **Version:** `v${{ env.VER_NAME }}` (`versionCode=${{ env.VER_CODE }}`)
             - **SDK:** `compileSdk 35 / targetSdk 35 / minSdk 23`
           files: |
             exports/android-app/release/bsouhoola-release.apk

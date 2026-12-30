@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
   User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -25,7 +23,12 @@ import {
   UserPlus,
   Wrench,
 } from 'lucide-react';
-import { auth, formatFirestoreErrorAr, googleProvider } from '../lib/firebase';
+import { auth, formatFirestoreErrorAr } from '../lib/firebase';
+import {
+  formatGoogleAuthErrorAr,
+  signInWithGoogleUnified,
+  signOutUnified,
+} from '../lib/googleAuth';
 import {
   activateProviderAccountForExistingUser,
   checkCrossRoleAccountConflict,
@@ -58,6 +61,8 @@ interface AuthViewProps {
   existingProfile?: UserProfile | null;
   preferredRole?: UserRole;
   services: ServiceCategory[];
+  externalAuthError?: string;
+  onClearExternalAuthError?: () => void;
   onBack: () => void;
   onProfileCompleted: (profile: UserProfile) => void;
 }
@@ -122,6 +127,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
   existingProfile = null,
   preferredRole = 'provider',
   services,
+  externalAuthError,
+  onClearExternalAuthError,
   onBack,
   onProfileCompleted,
 }) => {
@@ -186,6 +193,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [notice, setNotice] = useState('');
   const [permissionPrompt, setPermissionPrompt] = useState<PermissionKind | null>(null);
   const [permissionDenied, setPermissionDenied] = useState<Exclude<PermissionKind, 'files'> | null>(null);
+
+  useEffect(() => {
+    if (externalAuthError) {
+      setError(externalAuthError);
+      onClearExternalAuthError?.();
+    }
+  }, [externalAuthError, onClearExternalAuthError]);
 
   // Sync mode if Firebase user signs in via Google
   useEffect(() => {
@@ -330,7 +344,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         currentUid: auth.currentUser?.uid,
       });
       if (conflict.conflict && conflict.reason === 'other_role') {
-        await signOut(auth);
+        await signOutUnified();
         setError(CROSS_ROLE_DUPLICATE_ERROR_AR);
       }
     } catch (err) {
@@ -357,11 +371,15 @@ export const AuthView: React.FC<AuthViewProps> = ({
     setBusy(true);
     setBusyLabel('جاري فتح حساب Google...');
     try {
-      await signInWithPopup(auth, googleProvider);
+      const outcome = await signInWithGoogleUnified(role);
+      if (outcome.status === 'redirecting') {
+        setNotice('جاري التحويل إلى صفحة تسجيل الدخول بحساب Google...');
+        return;
+      }
       // App.tsx routes existing providers straight to ProviderDashboard.
       // New accounts remain here on AuthView to complete Provider Registration.
     } catch (err) {
-      setError(formatFirestoreErrorAr(err));
+      setError(formatGoogleAuthErrorAr(err, 'popup'));
     } finally {
       setBusy(false);
       setBusyLabel('');
@@ -373,7 +391,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
     setNotice('');
     if (firebaseUser) {
       // Allow user to cancel Google onboarding and switch back to login cleanly
-      await signOut(auth);
+      await signOutUnified();
       setMode('login');
       return;
     }

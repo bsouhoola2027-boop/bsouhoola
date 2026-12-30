@@ -1,0 +1,172 @@
+package com.bsouhoola.app;
+
+import android.content.Intent;
+import android.util.Log;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.tasks.Task;
+
+/**
+ * Native Google Sign-In bridge for B.souHooLA Android (Capacitor 7).
+ * Uses Google Play Services Auth to obtain an ID token for Firebase Authentication
+ * (`signInWithCredential`), avoiding broken WebView popups and localhost domain errors.
+ *
+ * Diagnostic logging intentionally omits tokens, emails, and personal data.
+ */
+@CapacitorPlugin(name = "NativeGoogleAuth")
+public class NativeGoogleAuthPlugin extends Plugin {
+    private static final String TAG = "B.souHooLA_GoogleAuth";
+
+    private String resolveServerClientId(PluginCall call) {
+        if (call != null) {
+            String fromJs = call.getString("serverClientId");
+            if (fromJs != null && !fromJs.trim().isEmpty()) {
+                return fromJs.trim();
+            }
+        }
+        if (getContext() != null) {
+            // Prefer google-services.json auto-generated resource when present
+            int gsResId = getContext()
+                .getResources()
+                .getIdentifier("default_web_client_id", "string", getContext().getPackageName());
+            if (gsResId != 0) {
+                String val = getContext().getString(gsResId);
+                if (val != null && !val.trim().isEmpty()) {
+                    return val.trim();
+                }
+            }
+            // Fallback resource (distinct name so it never collides with google-services plugin)
+            int fallbackResId = getContext()
+                .getResources()
+                .getIdentifier("bsouhoola_web_client_id", "string", getContext().getPackageName());
+            if (fallbackResId != 0) {
+                String val = getContext().getString(fallbackResId);
+                if (val != null && !val.trim().isEmpty()) {
+                    return val.trim();
+                }
+            }
+        }
+        return "";
+    }
+
+    private GoogleSignInClient buildClient(String serverClientId) {
+        GoogleSignInOptions.Builder builder = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestProfile();
+        if (serverClientId != null && !serverClientId.isEmpty()) {
+            builder.requestIdToken(serverClientId);
+        }
+        return GoogleSignIn.getClient(getActivity(), builder.build());
+    }
+
+    @PluginMethod
+    public void signIn(PluginCall call) {
+        if (getActivity() == null) {
+            call.reject("Activity unavailable", "NATIVE_GOOGLE_INTERNAL");
+            return;
+        }
+        String serverClientId = resolveServerClientId(call);
+        if (serverClientId.isEmpty() || !serverClientId.endsWith(".apps.googleusercontent.com")) {
+            Log.e(TAG, "Missing or invalid serverClientId for NativeGoogleAuth");
+            call.reject("Missing Web OAuth Client ID", "MISSING_CONFIG");
+            return;
+        }
+
+        try {
+            GoogleSignInClient signInClient = buildClient(serverClientId);
+            // Clear any stale silent session so users can pick their desired Gmail account cleanly
+            signInClient.signOut().addOnCompleteListener(task -> {
+                try {
+                    Intent signInIntent = signInClient.getSignInIntent();
+                    startActivityForResult(call, signInIntent, "handleSignInResult");
+                } catch (Exception launchErr) {
+                    Log.e(TAG, "Failed to launch Google Sign-In intent: " + launchErr.getClass().getSimpleName());
+                    call.reject("Failed to launch Google Sign-In", "NATIVE_GOOGLE_12500");
+                }
+            });
+        } catch (Exception err) {
+            Log.e(TAG, "GoogleSignInClient init error: " + err.getClass().getSimpleName());
+            call.reject("Google Sign-In initialization failed", "NATIVE_GOOGLE_12500");
+        }
+    }
+
+    @ActivityCallback
+    private void handleSignInResult(PluginCall call, ActivityResult result) {
+        if (call == null) {
+            return;
+        }
+        if (result == null) {
+            Log.w(TAG, "ActivityResult was null");
+            call.reject("Google Sign-In cancelled", "NATIVE_GOOGLE_16");
+            return;
+        }
+        Intent data = result.getData();
+        if (data == null) {
+            Log.w(TAG, "Google Sign-In returned empty intent, resultCode=" + result.getResultCode());
+            call.reject("Google Sign-In cancelled", "NATIVE_GOOGLE_12501");
+            return;
+        }
+
+        Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(data);
+        try {
+            GoogleSignInAccount account = task.getResult(ApiException.class);
+            if (account == null) {
+                call.reject("Google account missing", "NATIVE_GOOGLE_12500");
+                return;
+            }
+            String idToken = account.getIdToken();
+            if (idToken == null || idToken.trim().isEmpty()) {
+                Log.e(TAG, "Google Sign-In succeeded without an ID token");
+                call.reject("Missing Google ID token", "MISSING_ID_TOKEN");
+                return;
+            }
+
+            JSObject res = new JSObject();
+            res.put("idToken", idToken);
+            if (account.getEmail() != null) {
+                res.put("email", account.getEmail());
+            }
+            if (account.getDisplayName() != null) {
+                res.put("displayName", account.getDisplayName());
+            }
+            if (account.getPhotoUrl() != null) {
+                res.put("photoUrl", account.getPhotoUrl().toString());
+            }
+            call.resolve(res);
+        } catch (ApiException e) {
+            int statusCode = e.getStatusCode();
+            String errCode = "NATIVE_GOOGLE_" + statusCode;
+            Log.e(TAG, "Google Sign-In failed with ApiException statusCode=" + statusCode);
+            call.reject("Google Sign-In failed (" + errCode + ")", errCode);
+        } catch (Exception e) {
+            Log.e(TAG, "Unexpected Google Sign-In result error: " + e.getClass().getSimpleName());
+            call.reject("Google Sign-In failed", "NATIVE_GOOGLE_12500");
+        }
+    }
+
+    @PluginMethod
+    public void signOut(PluginCall call) {
+        if (getActivity() == null) {
+            call.resolve();
+            return;
+        }
+        try {
+            String serverClientId = resolveServerClientId(null);
+            GoogleSignInClient signInClient = buildClient(serverClientId);
+            signInClient.signOut().addOnCompleteListener(task -> call.resolve());
+        } catch (Exception err) {
+            Log.w(TAG, "Google Sign-Out warning: " + err.getClass().getSimpleName());
+            call.resolve();
+        }
+    }
+}

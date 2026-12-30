@@ -4,10 +4,10 @@
 | الرمز | المطلوب | الحالة الفعلية | المسار / التفاصيل |
 |---|---|---|---|
 | **A** | مجلد كامل لموقع الويب جاهز للنشر | **مكتمل ومبني فعلياً** | `exports/web/` (يتضمن `dist/` المبني فعلياً بـ 165 ملفاً مع `.htaccess` + الشيفرة + `functions/` + إعدادات استضافة `bsouhoola.com`) |
-| **B** | رابط اختبار للموقع بعد نشره | **متاح حالياً عبر المنصة** | `https://ais-pre-skwuqdegskmsrcargm7k4i-252699887616.europe-west1.run.app` (ولربط `bsouhoola.com` استخدم زر Publish أو راجع `exports/web/hosting-configs/DNS_BSOUHOOLA_COM_AR.md`) |
+| **B** | رابط اختبار/نشر عام للموقع | **يتطلب نشراً عاماً** | روابط `ais-pre` / `ais-dev` تحوّل المتصفحات الخارجية إلى `/__cookie_check.html`. رابط Firebase Hosting (`gen-lang-client-0081759132.web.app`) يعيد **404** قبل النشر، والنطاق `bsouhoola.com` يشير حالياً إلى متجر موبايلات Next.js خارجي مختلف وليس لهذا المشروع. |
 | **C** | مجلد كامل لمشروع تطبيق Android | **مكتمل ومزامَن فعلياً** | `exports/android-app/` (Capacitor 7.6.11، الاسم `B.souHooLA`، الحزمة `com.bsouhoola.app`، `targetSdk 35`، `JDK 21`، Gradle Wrapper 8.11.1 الرسمي، 6 إضافات متزامنة، 51/51 صورة خدمة، أيقونات وشاشة بداية) |
-| **D** | ملف APK للتثبيت والاختبار | **لم يُنشأ داخل هذه البيئة** | بيئة السحابة لا تحتوي على JDK 21 / Gradle / Android SDK أو صلاحيات `sudo` لتثبيتها. سير عمل GitHub Actions جاهز لبنائه تلقائياً (`bsouhoola-release.apk` عند التوقيع أو `bsouhoola-debug.apk` للتثبيت الفوري). |
-| **E** | ملف AAB جاهز للرفع على Google Play | **لم يُنشأ داخل هذه البيئة** | يتطلب JDK 21 / Android SDK ومفتاح توقيع Release `.jks` حقيقي. سير عمل GitHub Actions جاهز لإنتاج **`bsouhoola-release.aab`** الموقّع وفحصه عبر `jarsigner`. |
+| **D** | ملف APK للتثبيت والاختبار | **مرفوع ومتحقق منه على GitHub (`v1.0.0-b14`)** | `bsouhoola-release.apk` (`61,389,244` بايت، `SHA-256: c33d070cbbc6500bf94051f6dc407054985b4c5adb989061ee4d289f694d5d3b`): `https://github.com/bsouhoola2027-boop/bsouhoola/releases/download/v1.0.0-b14/bsouhoola-release.apk` |
+| **E** | ملف AAB جاهز للرفع على Google Play | **مرفوع ومتحقق منه على GitHub (`v1.0.0-b14`)** | `bsouhoola-release.aab` (`59,100,258` بايت، `SHA-256: 28577f39ff79a9e18d38dd99ed80f91c7761fb91ffa2559fe24d758768e529d5`): `https://github.com/bsouhoola2027-boop/bsouhoola/releases/download/v1.0.0-b14/bsouhoola-release.aab` |
 | **F** | نسخة احتياطية كاملة من المشروع الأصلي | **مكتمل ومؤكّد** | `backups/bsouhoola-original-backup-2026-12-28.tar.gz` (228 ملفاً، 51 ميجابايت، بصمة SHA-256 متحققة بـ `sha256sum -c`) |
 | **G** | تقرير الفحص والمتطلبات المتبقية | **مكتمل** | هذا الملف (`exports/EXPORT_REPORT_AR.md`) |
 

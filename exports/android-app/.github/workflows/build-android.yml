@@ -201,9 +201,11 @@ jobs:
       - name: Build Signed Release APK & AAB with Gradle 8.11.1
         working-directory: android
         env:
-          VER_CODE: ${{ github.event.inputs.version_code || '1' }}
+          VER_CODE: ${{ github.event.inputs.version_code || github.run_number }}
           VER_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
         run: |
+          echo "VER_CODE=$VER_CODE" >> "$GITHUB_ENV"
+          echo "VER_NAME=$VER_NAME" >> "$GITHUB_ENV"
           rm -rf app/build/outputs/apk/release app/build/outputs/bundle/release
           chmod +x ./gradlew
           ./gradlew assembleRelease bundleRelease -PversionCode="$VER_CODE" -PversionName="$VER_NAME" --no-daemon --stacktrace

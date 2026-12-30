@@ -6,8 +6,6 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
-  signInWithPopup,
-  signOut,
   updateProfile,
   User as FirebaseUser,
 } from 'firebase/auth';
@@ -25,7 +23,12 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { auth, formatFirestoreErrorAr, googleProvider } from '../lib/firebase';
+import { auth, formatFirestoreErrorAr } from '../lib/firebase';
+import {
+  formatGoogleAuthErrorAr,
+  signInWithGoogleUnified,
+  signOutUnified,
+} from '../lib/googleAuth';
 import {
   checkCrossRoleAccountConflict,
   completeUserRegistration,
@@ -44,6 +47,8 @@ import { CROSS_ROLE_DUPLICATE_ERROR_AR, type UserProfile } from '../types';
 interface ClientAuthViewProps {
   firebaseUser: FirebaseUser | null;
   existingProfile: UserProfile | null;
+  externalAuthError?: string;
+  onClearExternalAuthError?: () => void;
   onBack: () => void;
   onProfileCompleted: (profile: UserProfile) => void;
 }
@@ -72,6 +77,8 @@ const GoogleGIcon: React.FC = () => (
 export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
   firebaseUser,
   existingProfile,
+  externalAuthError,
+  onClearExternalAuthError,
   onBack,
   onProfileCompleted,
 }) => {
@@ -109,6 +116,13 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
   const needsMandatoryPhone =
     Boolean(firebaseUser) &&
     (!existingProfile || !existingProfile.phone || existingProfile.phone.trim().length < 8);
+
+  useEffect(() => {
+    if (externalAuthError) {
+      setError(externalAuthError);
+      onClearExternalAuthError?.();
+    }
+  }, [externalAuthError, onClearExternalAuthError]);
 
   useEffect(() => {
     if (firebaseUser?.displayName && !fullName) {
@@ -151,7 +165,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
         currentUid: auth.currentUser?.uid,
       });
       if (conflict.conflict && conflict.reason === 'other_role') {
-        await signOut(auth);
+        await signOutUnified();
         setError(CROSS_ROLE_DUPLICATE_ERROR_AR);
       }
     } catch (err) {
@@ -221,10 +235,14 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
     setNotice('');
     setBusy(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const outcome = await signInWithGoogleUnified('client');
+      if (outcome.status === 'redirecting') {
+        setNotice('جاري التحويل إلى صفحة تسجيل الدخول بحساب Google...');
+        return;
+      }
       // App.tsx listener updates existingProfile; if phone is missing, needsMandatoryPhone activates immediately.
     } catch (err) {
-      setError(formatFirestoreErrorAr(err));
+      setError(formatGoogleAuthErrorAr(err, 'popup'));
     } finally {
       setBusy(false);
     }
@@ -384,7 +402,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
       <div className="relative z-20 max-w-2xl w-full mx-auto px-4 pt-4 flex items-center justify-end">
         <button
           type="button"
-          onClick={needsMandatoryPhone ? () => void signOut(auth) : onBack}
+          onClick={needsMandatoryPhone ? () => void signOutUnified() : onBack}
           aria-label={needsMandatoryPhone ? 'إلغاء وتسجيل الخروج' : 'رجوع إلى اختيار نوع المستخدم'}
           className="w-11 h-11 rounded-full bg-white text-[#0A55C5] shadow-[0_4px_14px_rgba(0,66,160,0.2)] flex items-center justify-center hover:bg-[#F2F7FF] active:scale-95 transition cursor-pointer"
         >
@@ -455,7 +473,11 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
         </div>
 
         {error && (
-          <div className="w-full mb-3.5 p-3 rounded-2xl bg-[#FFF1F2] border border-[#F4B4BB] text-[#9F1239] text-xs font-medium leading-relaxed flex items-start justify-between gap-2">
+          <div
+            role="alert"
+            data-testid="auth-error-banner"
+            className="w-full mb-3.5 p-3 rounded-2xl bg-[#FFF1F2] border border-[#F4B4BB] text-[#9F1239] text-xs font-medium leading-relaxed flex items-start justify-between gap-2"
+          >
             <span>{error}</span>
             <button type="button" onClick={() => setError('')} className="cursor-pointer shrink-0">
               <X className="w-4 h-4" />
@@ -521,7 +543,7 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
 
             <button
               type="button"
-              onClick={() => void signOut(auth)}
+              onClick={() => void signOutUnified()}
               className="w-full text-xs font-bold text-[#4A648C] hover:text-[#073486] py-1 cursor-pointer"
             >
               استخدام حساب آخر

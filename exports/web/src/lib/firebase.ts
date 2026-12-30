@@ -22,9 +22,17 @@ export const db = (() => {
   }
 })();
 export const auth = getAuth(app);
-void setPersistence(auth, browserLocalPersistence).catch(() => {});
+void setPersistence(auth, browserLocalPersistence).catch((err) => {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || 'unknown')
+      : 'unknown';
+  console.warn(`[B.souHooLA Auth Diagnostic] stage=persistence code=${code}`);
+});
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
@@ -134,8 +142,36 @@ export function formatFirestoreErrorAr(error: unknown): string {
   if (raw.includes('offline') || raw.includes('unavailable') || raw.includes('network-request-failed')) {
     return 'تعذّر الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت والمحاولة مجدداً.';
   }
+  if (raw.includes('auth/unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    return `النطاق الحالي (${host}) غير مضاف ضمن Authorized domains في Firebase Console -> Authentication -> Settings. (auth/unauthorized-domain)`;
+  }
+  if (raw.includes('auth/popup-blocked')) {
+    return 'المتصفح منع نافذة تسجيل الدخول المنبثقة. اسمح بالنوافذ المنبثقة أو افتح الموقع في Chrome/Safari. (auth/popup-blocked)';
+  }
+  if (raw.includes('auth/cancelled-popup-request')) {
+    return 'تم إلغاء الطلب السابق لأن نافذة أخرى فُتحت. حاول مجدداً. (auth/cancelled-popup-request)';
+  }
+  if (raw.includes('auth/operation-not-supported-in-this-environment')) {
+    return 'هذه البيئة لا تدعم نافذة تسجيل الدخول المنبثقة. افتح الموقع في Chrome/Safari أو حدّث تطبيق Android. (auth/operation-not-supported-in-this-environment)';
+  }
+  if (raw.includes('auth/account-exists-with-different-credential')) {
+    return 'هذا البريد الإلكتروني مرتبط بالفعل بطريقة تسجيل دخول أخرى. ادخل بنفس الطريقة السابقة. (auth/account-exists-with-different-credential)';
+  }
+  if (raw.includes('auth/web-storage-unsupported')) {
+    return 'المتصفح يمنع التخزين المحلي وCookies اللازمة لتسجيل الدخول. فعّلها أو افتح الموقع في Chrome. (auth/web-storage-unsupported)';
+  }
+  if (raw.includes('auth/internal-error')) {
+    return 'حدث خطأ داخلي في مصادقة Firebase/Google. تحقق من إعدادات OAuth والنطاقات المصرح بها. (auth/internal-error)';
+  }
+  if (raw.includes('auth/invalid-oauth-client-id') || raw.includes('auth/invalid-client-id')) {
+    return 'معرّف Google OAuth Client غير متطابق مع مشروع Firebase. (auth/invalid-oauth-client-id)';
+  }
+  if (raw.includes('auth/user-disabled')) {
+    return 'تم تعطيل هذا الحساب من قِبل الإدارة. (auth/user-disabled)';
+  }
   if (raw.includes('auth/operation-not-allowed')) {
-    return 'خاصية الدخول برقم الهاتف (SMS) غير مفعّلة بعد في لوحة Firebase. يمكنك استخدام الدخول بحساب Google مؤقتاً أو تفعيل Phone من Firebase Console -> Authentication -> Sign-in method.';
+    return 'طريقة تسجيل الدخول المطلوبة غير مفعّلة بعد في Firebase Console -> Authentication -> Sign-in method. (auth/operation-not-allowed)';
   }
   if (raw.includes('auth/invalid-phone-number')) {
     return 'من فضلك أدخل رقم موبايل مصري صحيح مكوّن من 11 رقمًا';
@@ -144,13 +180,13 @@ export function formatFirestoreErrorAr(error: unknown): string {
     return 'رمز التحقق غير صحيح. يرجى التأكد من الرقم وإعادة المحاولة.';
   }
   if (raw.includes('auth/too-many-requests')) {
-    return 'تم إرسال طلبات كثيرة خلال وقت قصير. انتظر قليلاً ثم حاول مجدداً.';
+    return 'تم إرسال طلبات كثيرة خلال وقت قصير. انتظر قليلاً ثم حاول مجدداً. (auth/too-many-requests)';
   }
   if (raw.includes('auth/popup-closed-by-user')) {
-    return 'تم إغلاق نافذة تسجيل الدخول قبل إكمال العملية.';
+    return 'تم إغلاق نافذة تسجيل الدخول قبل إكمال العملية. (auth/popup-closed-by-user)';
   }
   if (raw.includes('auth/captcha-check-failed')) {
-    return 'تعذّر التحقق الأمني (reCAPTCHA). أضف نطاق الموقع إلى Authorized domains في Firebase Console.';
+    return 'تعذّر التحقق الأمني (reCAPTCHA). أضف نطاق الموقع إلى Authorized domains في Firebase Console. (auth/captcha-check-failed)';
   }
   if (raw.includes('auth/email-already-in-use')) {
     return 'رقم الهاتف مسجّل مسبقاً. يرجى تسجيل الدخول أو استخدام استعادة كلمة المرور.';
@@ -160,6 +196,10 @@ export function formatFirestoreErrorAr(error: unknown): string {
   }
   if (raw.includes('auth/weak-password')) {
     return 'كلمة المرور ضعيفة. يرجى استخدام 6 أحرف أو أرقام على الأقل.';
+  }
+  const authCodeMatch = raw.match(/auth\/[a-z0-9-]+/i);
+  if (authCodeMatch) {
+    return `حدث خطأ في المصادقة. يرجى المحاولة مرة أخرى. (${authCodeMatch[0].toLowerCase()})`;
   }
   return 'حدث خطأ أثناء تنفيذ الطلب. يرجى المحاولة مرة أخرى.';
 }

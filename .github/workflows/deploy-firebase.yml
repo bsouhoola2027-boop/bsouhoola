@@ -1,0 +1,120 @@
+name: Deploy B.souHooLA Website & Firebase Backend
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'firebase.json'
+      - 'firebase-applet-config.json'
+      - 'firestore.rules'
+      - 'firestore.indexes.json'
+      - 'storage.rules'
+      - 'functions/**'
+      - '.github/workflows/deploy-firebase.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-firebase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FIREBASE_PROJECT_ID: gen-lang-client-0081759132
+      FIREBASE_HOSTING_URL: https://gen-lang-client-0081759132.web.app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 (Web & Firebase CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build and verify website bundle & Firebase security rules
+        run: |
+          npm install --legacy-peer-deps --no-audit --no-fund
+          npm run lint
+          npx eslint firestore.rules storage.rules
+          npm run build
+          test -s dist/index.html
+          echo "Web build and Firebase rules lint passed."
+
+      - name: Upload production web bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-web-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Setup Node.js 20 (Cloud Functions build)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Compile and verify Cloud Functions exports
+        working-directory: functions
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          test -s lib/index.js
+          node -e 'const fn = require("./lib/index.js"); const names = Object.keys(fn); console.log("Exported functions:", names.join(", ")); if (!names.length) process.exit(1);'
+
+      - name: Switch back to Node.js 24 for Firebase deploy
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Deploy Hosting, Firestore Rules/Indexes, Storage Rules & Cloud Functions
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT secret is not configured yet. Web and Cloud Functions builds passed, but live Firebase deployment was skipped."
+            echo "## B.souHooLA Firebase Auto-Deploy Summary" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Web Build (\`dist/\`):** \`PASSED\` (uploaded as artifact \`bsouhoola-web-dist\`)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Firestore & Storage Rules Lint:** \`PASSED (0 errors)\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Cloud Functions Build:** \`PASSED\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Live Firebase Deploy:** \`SKIPPED (Missing secret: FIREBASE_SERVICE_ACCOUNT)\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### لتفعيل النشر التلقائي الدائم لمرة واحدة فقط" >> "$GITHUB_STEP_SUMMARY"
+            echo "1. أنشئ Service Account JSON لمشروع \`$FIREBASE_PROJECT_ID\` بصلاحيات Firebase Hosting / Rules / Functions Deploy." >> "$GITHUB_STEP_SUMMARY"
+            echo "2. أضف محتوى ملف JSON كسر في GitHub باسم: \`FIREBASE_SERVICE_ACCOUNT\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "3. عند أي Push قادم سيُنشر الموقع وقواعد Firebase وCloud Functions تلقائياً إلى: $FIREBASE_HOSTING_URL" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          umask 077
+          SA_PATH="$RUNNER_TEMP/bsouhoola-firebase-sa.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$SA_PATH"
+          SA_PATH="$SA_PATH" node -e 'const fs = require("node:fs"); JSON.parse(fs.readFileSync(process.env.SA_PATH, "utf8"));'
+          export GOOGLE_APPLICATION_CREDENTIALS="$SA_PATH"
+
+          npx --yes firebase-tools@15.39.0 deploy \
+            --project "$FIREBASE_PROJECT_ID" \
+            --only hosting,firestore:rules,firestore:indexes,storage,functions \
+            --non-interactive
+
+          echo "## B.souHooLA Firebase Auto-Deploy Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Project:** \`$FIREBASE_PROJECT_ID\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Website Hosting:** \`DEPLOYED\` — $FIREBASE_HOSTING_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Firestore Rules & Indexes:** \`DEPLOYED\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Storage Rules:** \`DEPLOYED\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Cloud Functions:** \`DEPLOYED\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up temporary Firebase service account file
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/bsouhoola-firebase-sa.json"

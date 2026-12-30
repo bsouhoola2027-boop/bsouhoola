@@ -1,0 +1,96 @@
+name: Deploy B.souHooLA Website (bsouhoola.com)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'package.json'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'firebase.json'
+      - 'firebase-applet-config.json'
+      - '.github/workflows/deploy-web.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_PROJECT_ID: gen-lang-client-0081759132
+      FIREBASE_HOSTING_URL: https://gen-lang-client-0081759132.web.app
+      CUSTOM_DOMAIN: bsouhoola.com
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: TypeScript type check & Firebase rules lint
+        run: |
+          npm run lint
+          npx eslint firestore.rules storage.rules
+
+      - name: Build production website bundle & export to exports/web-build/
+        run: |
+          npm run build
+          test -s dist/index.html
+          rm -rf exports/web-build
+          cp -r dist exports/web-build
+
+      - name: Upload production web build artifact (ready for bsouhoola.com)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-web-build
+          path: exports/web-build/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Deploy Website to Firebase Hosting (when FIREBASE_SERVICE_ACCOUNT is configured)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT secret is not set; live deployment to $FIREBASE_HOSTING_URL / $CUSTOM_DOMAIN was skipped. Artifact bsouhoola-web-build is ready for download."
+            echo "## B.souHooLA Website Build Summary" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Web Build (\`exports/web-build/\`):** \`PASSED\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **TypeScript & Firebase Rules:** \`PASSED (0 errors)\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Live Hosting Deploy:** \`SKIPPED (Add secret FIREBASE_SERVICE_ACCOUNT once)\`" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          umask 077
+          SA_PATH="$RUNNER_TEMP/bsouhoola-web-sa.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$SA_PATH"
+          SA_PATH="$SA_PATH" node -e 'const fs = require("node:fs"); JSON.parse(fs.readFileSync(process.env.SA_PATH, "utf8"));'
+          export GOOGLE_APPLICATION_CREDENTIALS="$SA_PATH"
+
+          npx --yes firebase-tools@15.39.0 deploy \
+            --project "$FIREBASE_PROJECT_ID" \
+            --only hosting \
+            --non-interactive
+
+          echo "## B.souHooLA Website Deploy Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Hosting URL:** $FIREBASE_HOSTING_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Custom Domain Target:** \`$CUSTOM_DOMAIN\` (configure DNS records per \`exports/web/hosting-configs/DNS_BSOUHOOLA_COM_AR.md\`)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Status:** \`DEPLOYED\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up temporary Firebase service account file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/bsouhoola-web-sa.json"

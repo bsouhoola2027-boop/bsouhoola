@@ -63,4 +63,49 @@ if (!hasApiKey) {
   process.exit(1);
 }
 
+// Read expected Web OAuth Client ID if available
+let expectedWebClientId = '';
+for (const candidate of configCandidates) {
+  if (fs.existsSync(candidate)) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+      if (cfg.oAuthClientId) {
+        expectedWebClientId = String(cfg.oAuthClientId).trim();
+        break;
+      }
+    } catch {
+      // Ignore unreadable candidate
+    }
+  }
+}
+
+const oauthClients = Array.isArray(matchedClient.oauth_client) ? matchedClient.oauth_client : [];
+const androidOAuthClients = oauthClients.filter((o) => Number(o?.client_type) === 1);
+const webOAuthClients = oauthClients.filter((o) => Number(o?.client_type) === 3);
+
+if (androidOAuthClients.length === 0) {
+  console.warn(
+    `::warning::google-services.json has NO Android OAuth client (client_type=1) for "${expectedPackage}". ` +
+    'Add your release SHA-1 and SHA-256 fingerprints in Firebase Console and re-download google-services.json for Google Sign-In to work on Android (avoids error code 10).'
+  );
+} else {
+  const withHash = androidOAuthClients.filter((o) => Boolean(o?.android_info?.certificate_hash));
+  console.log(`OAuth Android clients (SHA-1 registered): ${withHash.length}`);
+}
+
+if (webOAuthClients.length === 0) {
+  console.warn(
+    '::warning::google-services.json has NO Web OAuth client (client_type=3). ' +
+    'Enable Google Sign-in Provider in Firebase Console -> Authentication -> Sign-in method and re-download google-services.json.'
+  );
+} else if (expectedWebClientId && !webOAuthClients.some((o) => o?.client_id === expectedWebClientId)) {
+  console.warn(
+    '::warning::google-services.json Web OAuth client (client_type=3) does not match firebase-applet-config.json oAuthClientId. ' +
+    'Ensure Android and Web point to the same Firebase project.'
+  );
+} else {
+  console.log('OAuth Web client (client_type=3): verified.');
+}
+
 console.log(`Validated google-services.json for project "${actualProjectId}" and package "${expectedPackage}".`);
+

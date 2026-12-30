@@ -334,13 +334,28 @@ export async function bindPhoneToExistingUser(
   if (!existingPhone.exists()) {
     batch.set(phoneRef, {
       uid: userProfile.uid,
+      role: userProfile.primaryRole,
       createdAt: serverTimestamp(),
     });
+  }
+  const effectiveEmail = (userProfile.email || auth.currentUser?.email || '').trim().slice(0, 160);
+  const emailKey = normalizeEmailKey(effectiveEmail);
+  if (emailKey) {
+    const emailRef = doc(db, 'emailIndex', emailKey);
+    const existingEmail = await getDoc(emailRef).catch(() => null);
+    if (existingEmail && !existingEmail.exists()) {
+      batch.set(emailRef, {
+        uid: userProfile.uid,
+        role: userProfile.primaryRole,
+        createdAt: serverTimestamp(),
+      });
+    }
   }
   const userUpdates: Record<string, unknown> = {
     phone: formattedPhone.slice(0, 30),
     updatedAt: serverTimestamp(),
   };
+  if (effectiveEmail && !userProfile.email) userUpdates.email = effectiveEmail;
   if (displayName && displayName.trim().length >= 2) userUpdates.displayName = displayName.trim().slice(0, 100);
   if (governorate) userUpdates.governorate = governorate.slice(0, 60);
   if (city) userUpdates.city = city.slice(0, 60);

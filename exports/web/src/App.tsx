@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut, User as FirebaseUser } from 'firebase/auth';
+import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { ADMIN_EMAIL, auth, db } from './lib/firebase';
+import { consumeGoogleRedirectResult, signOutUnified } from './lib/googleAuth';
 import { fetchActiveServices, markNotificationRead } from './lib/db';
 import { registerFcmTokenIfSupported } from './lib/fcm';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -64,6 +65,7 @@ function AppInner() {
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [isAdminDoc, setIsAdminDoc] = useState(false);
   const [adminCheckReady, setAdminCheckReady] = useState(false);
+  const [externalAuthError, setExternalAuthError] = useState('');
 
   const isBootstrappedAdmin =
     Boolean(fbUser?.email && fbUser.email.toLowerCase() === ADMIN_EMAIL && fbUser.emailVerified);
@@ -84,6 +86,26 @@ function AppInner() {
       () => {},
     );
     return unsub;
+  }, []);
+
+  // Check once on startup for a completed browser Google redirect sign-in result
+  useEffect(() => {
+    let active = true;
+    void consumeGoogleRedirectResult().then((outcome) => {
+      if (!active) return;
+      if (outcome.intendedRole) {
+        setPreferredRole(outcome.intendedRole);
+      }
+      if (outcome.errorMessage) {
+        setExternalAuthError(outcome.errorMessage);
+        setView('auth');
+      } else if (outcome.userCredential) {
+        setExternalAuthError('');
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Auth listener
@@ -198,7 +220,8 @@ function AppInner() {
   }, [fbUser, adminCheckReady, isVerifiedAdmin]);
 
   const handleSignOut = async () => {
-    await signOut(auth);
+    await signOutUnified();
+    setExternalAuthError('');
     setView('landing');
     setShowNotifs(false);
   };
@@ -301,8 +324,11 @@ function AppInner() {
         <ClientAuthView
           firebaseUser={fbUser}
           existingProfile={profile}
+          externalAuthError={externalAuthError}
+          onClearExternalAuthError={() => setExternalAuthError('')}
           onBack={() => setView('landing')}
           onProfileCompleted={(newProfile) => {
+            setExternalAuthError('');
             setProfile(newProfile);
             setActiveWorkspace(newProfile.primaryRole);
             setView('app');
@@ -316,8 +342,11 @@ function AppInner() {
         existingProfile={profile}
         preferredRole={preferredRole}
         services={services}
+        externalAuthError={externalAuthError}
+        onClearExternalAuthError={() => setExternalAuthError('')}
         onBack={() => setView('landing')}
         onProfileCompleted={(newProfile) => {
+          setExternalAuthError('');
           setProfile(newProfile);
           setActiveWorkspace(newProfile.primaryRole);
           setView('app');

@@ -4,4 +4,5 @@
     <string name="title_activity_main">B.souHooLA</string>
     <string name="package_name">com.bsouhoola.app</string>
     <string name="custom_url_scheme">com.bsouhoola.app</string>
+    <string name="bsouhoola_web_client_id" translatable="false">318965491483-m2efl40e5j39s7cfgusggq2rnqafgam5.apps.googleusercontent.com</string>
 </resources>
