@@ -14,7 +14,7 @@ const EGYPT_BOUNDS = {
   maxLng: 37.1,
 };
 
-function isValidCoords(lat: unknown, lng: unknown): lat is number {
+function isValidCoords(lat: unknown, lng: unknown): boolean {
   return (
     typeof lat === 'number' &&
     typeof lng === 'number' &&
@@ -28,7 +28,8 @@ function isValidCoords(lat: unknown, lng: unknown): lat is number {
   );
 }
 
-function isInsideEgypt(lat: unknown, lng: unknown): lat is number {
+function isInsideEgypt(lat: unknown, lng: unknown): boolean {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return false;
   if (!isValidCoords(lat, lng)) return false;
   return (
     lat >= EGYPT_BOUNDS.minLat &&

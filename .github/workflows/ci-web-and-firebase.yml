@@ -130,8 +130,10 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install Cloud Functions dependencies and compile TypeScript
+      - name: Install Cloud Functions dependencies, compile TypeScript, and verify exports
         run: |
           npm install --no-audit --no-fund
           npm run build
-          echo "Cloud Functions compiled cleanly."
+          test -s lib/index.js
+          node -e 'const fn = require("./lib/index.js"); const names = Object.keys(fn); console.log("Exported functions:", names.join(", ")); if (!names.length) process.exit(1);'
+          echo "Cloud Functions compiled and loaded cleanly."

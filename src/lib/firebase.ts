@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { browserLocalPersistence, getAuth, GoogleAuthProvider, setPersistence } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { doc, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -8,7 +8,19 @@ export const ADMIN_EMAIL = 'bsouhoola2027@gmail.com';
 export const FIREBASE_CONFIG = firebaseConfig;
 
 export const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+      },
+      firebaseConfig.firestoreDatabaseId,
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
 export const auth = getAuth(app);
 void setPersistence(auth, browserLocalPersistence).catch(() => {});
 export const storage = getStorage(app);
@@ -67,18 +79,48 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+function isTransientConnectivityError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    code === 'unavailable' ||
+    msg.includes('the client is offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('network-request-failed')
+  );
+}
+
 export async function testConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('يرجى التحقق من إعدادات الاتصال بقاعدة بيانات Firebase.');
-      return false;
-    }
-    // Permission denied or missing doc still confirms server reachability
-    return true;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
   }
+
+  const delays = [0, 1500, 3000];
+  for (let attempt = 0; attempt < delays.length; attempt += 1) {
+    if (delays[attempt] > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+      return true;
+    } catch (error) {
+      if (!isTransientConnectivityError(error)) {
+        // Permission denied or missing doc confirms the Firestore backend is reachable
+        return true;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return false;
+      }
+      if (attempt === delays.length - 1) {
+        console.warn('تعذّر الوصول المؤقت إلى قاعدة بيانات Firebase. سيعاود التطبيق الاتصال تلقائياً عند توفر الشبكة.');
+        return false;
+      }
+    }
+  }
+  return false;
 }
 
 export function formatFirestoreErrorAr(error: unknown): string {
@@ -89,7 +131,7 @@ export function formatFirestoreErrorAr(error: unknown): string {
   if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
     return 'لا توجد صلاحية لتنفيذ هذا الإجراء حالياً. تأكد من تسجيل الدخول بحساب مفعّل.';
   }
-  if (raw.includes('offline') || raw.includes('network-request-failed')) {
+  if (raw.includes('offline') || raw.includes('unavailable') || raw.includes('network-request-failed')) {
     return 'تعذّر الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت والمحاولة مجدداً.';
   }
   if (raw.includes('auth/operation-not-allowed')) {
