@@ -75,15 +75,29 @@ jobs:
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
 
-      - name: Build and test web bundle, then sync into Android www/
+      - name: Build and test web bundle, lint Firebase rules, check secrets, and sync into Android www/
         run: |
+          LEAKED="$(find . -maxdepth 5 \( -name '*.jks' -o -name '*.keystore' -o -name '*.p12' -o -name '*.pfx' -o -name 'key.properties' -o -name 'google-services.json' \) -not -path '*/node_modules/*' -not -path './.git/*' || true)"
+          if [ -n "$LEAKED" ]; then
+            echo "::error::Sensitive signing or Firebase secret file(s) found in repository: $LEAKED"
+            exit 1
+          fi
           if [ -f "package.json" ] && [ -d "src" ]; then
             npm install --legacy-peer-deps --no-audit --no-fund
             npm run lint
+            npx eslint firestore.rules storage.rules
             npm run build
             rm -rf exports/android-app/www
             cp -r dist exports/android-app/www
           fi
+
+      - name: Upload Verified Web Bundle Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-web-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Install Capacitor 7.6.11 dependencies & sync Android
         working-directory: exports/android-app

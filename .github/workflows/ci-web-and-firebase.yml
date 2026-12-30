@@ -1,0 +1,137 @@
+name: CI Web, Firebase Rules & Scripts
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-web-firebase-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-firebase-and-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify no signing keys or secret files are committed
+        run: |
+          LEAKED="$(find . -maxdepth 5 \( -name '*.jks' -o -name '*.keystore' -o -name '*.p12' -o -name '*.pfx' -o -name 'key.properties' -o -name 'google-services.json' \) -not -path '*/node_modules/*' -not -path './.git/*' || true)"
+          if [ -n "$LEAKED" ]; then
+            echo "::error::Sensitive signing or Firebase secret file(s) found in repository: $LEAKED"
+            exit 1
+          fi
+          echo "Security check passed: zero keystore/secret files committed."
+
+      - name: Validate JSON configuration files
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const files = [
+              "package.json",
+              "tsconfig.json",
+              "firebase.json",
+              "firebase-applet-config.json",
+              "firebase-blueprint.json",
+              "firestore.indexes.json",
+              "public/manifest.json",
+              "exports/web/package.json",
+              "exports/web/vercel.json",
+              "exports/android-app/package.json",
+              "functions/package.json",
+              "functions/tsconfig.json"
+            ];
+            for (const f of files) {
+              if (!fs.existsSync(f)) {
+                console.error("Missing config file:", f);
+                process.exit(1);
+              }
+              JSON.parse(fs.readFileSync(f, "utf8"));
+            }
+            console.log("All", files.length, "JSON config files are valid.");
+          '
+
+      - name: Verify all referenced public /assets/ files exist
+        run: |
+          MISSING=0
+          while IFS= read -r p; do
+            [ -z "$p" ] && continue
+            CLEAN="${p%%[\`\'\"\)\]\}]*}"
+            if [ ! -e "public${CLEAN}" ]; then
+              echo "::error::Missing public asset: public${CLEAN}"
+              MISSING=$((MISSING + 1))
+            fi
+          done < <(grep -rnEo '/assets/[A-Za-z0-9_./-]+' src/ index.html public/manifest.json 2>/dev/null | cut -d: -f3- | sort -u)
+          if [ "$MISSING" -gt 0 ]; then
+            exit 1
+          fi
+          echo "All public /assets/ references exist."
+
+      - name: Install web dependencies
+        run: npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: TypeScript type check (npm run lint)
+        run: npm run lint
+
+      - name: Lint Firebase Firestore & Storage Security Rules
+        run: npx eslint firestore.rules storage.rules
+
+      - name: Verify Android signing & verification scripts syntax
+        run: |
+          node --check exports/android-app/scripts/verify-signatures.mjs
+          node --check exports/android-app/scripts/write-key-properties.mjs
+          node --check exports/android-app/scripts/validate-google-services.mjs
+          python3 -m py_compile exports/android-app/scripts/save-github-secrets.py
+          bash -n exports/android-app/scripts/setup-release-signing.sh
+          bash -n exports/android-app/build-android.sh
+          echo "All Android signing/verification scripts passed syntax checks."
+
+      - name: Build production web bundle (dist/)
+        run: npm run build
+
+      - name: Upload production web build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsouhoola-web-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  cloud-functions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 (matches functions/package.json engines)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Cloud Functions dependencies and compile TypeScript
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          echo "Cloud Functions compiled cleanly."

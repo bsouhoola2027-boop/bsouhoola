@@ -42,12 +42,14 @@ if [ ! -s "$APK_SRC" ] || [ ! -s "$AAB_SRC" ]; then
   exit 1
 fi
 
+rm -f release/bsouhoola-release.apk release/bsouhoola-release.aab
 cp "$APK_SRC" release/bsouhoola-release.apk
 cp "$AAB_SRC" release/bsouhoola-release.aab
 
 if [ -n "${ANDROID_HOME:-}" ]; then
   APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n1)"
   if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+    KEY_PROPERTIES_PATH="android/key.properties" \
     KEYSTORE_PATH="android/bsouhoola-release.jks" \
     APK_PATH="release/bsouhoola-release.apk" \
     AAB_PATH="release/bsouhoola-release.aab" \
