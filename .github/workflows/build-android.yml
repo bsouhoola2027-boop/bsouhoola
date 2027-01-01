@@ -244,6 +244,7 @@ jobs:
           else
             echo "::warning::GOOGLE_SERVICES_JSON secret is not set; native FCM push plugin skipped until added and Google Sign-In SHA-1 verification cannot run."
             echo "FCM_STATUS=MISSING_SECRET" >> "$GITHUB_ENV"
+            echo "GOOGLE_SIGNIN_STATUS=MISSING_GOOGLE_SERVICES_JSON_SECRET" >> "$GITHUB_ENV"
           fi
 
       - name: Build Signed Release APK & AAB with Gradle 8.11.1
@@ -305,6 +306,7 @@ jobs:
           echo "- **Version:** \`v$VER_NAME\` (\`versionCode=$VER_CODE\`)" >> "$GITHUB_STEP_SUMMARY"
           echo "- **SDK:** \`compileSdk 35 / targetSdk 35 / minSdk 23\` | **JDK:** \`21\` | **Node:** \`24\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Firebase \`google-services.json\`:** \`$FCM_STATUS\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Google Sign-In SHA-1 Verification:** \`${GOOGLE_SIGNIN_STATUS:-UNKNOWN}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Keystore newly generated (one-time):** \`$KEYSTORE_GENERATED\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **4 Secrets auto-saved to GitHub:** \`$SECRETS_AUTO_SAVED\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Release Signing:** \`SIGNED (Verified & Fingerprint Matched)\`" >> "$GITHUB_STEP_SUMMARY"
@@ -349,6 +351,8 @@ jobs:
             B.souHooLA Signed Android Release APK & Google Play AAB (verified matching SHA-256 certificate across Keystore, APK & AAB).
             - **Package ID:** `com.bsouhoola.app`
             - **Version:** `v${{ env.VER_NAME }}` (`versionCode=${{ env.VER_CODE }}`)
+            - **Google Sign-In SHA-1 Status:** `${{ env.GOOGLE_SIGNIN_STATUS }}`
+            - **Firebase `google-services.json`:** `${{ env.FCM_STATUS }}`
             - **SDK:** `compileSdk 35 / targetSdk 35 / minSdk 23`
           files: |
             exports/android-app/release/bsouhoola-release.apk

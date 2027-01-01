@@ -319,6 +319,198 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "tokens", "updatedAt"]
+    },
+    "CustomerRecord": {
+      "title": "CustomerRecord",
+      "description": "Non-PII customer summary and request counts (phone/email remain isolated in /users/{uid}).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "userCode": { "type": "number" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "governorate": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 80 },
+        "totalRequests": { "type": "number" },
+        "completedRequests": { "type": "number" },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "banned"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "userCode", "displayName", "governorate", "city", "district", "totalRequests", "completedRequests", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "ServiceCategoryGroup": {
+      "title": "ServiceCategoryGroup",
+      "description": "Top-level grouping for dynamic services catalog managed by Admin.",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "descriptionAr": { "type": "string", "maxLength": 300 },
+        "iconKey": { "type": "string", "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "descriptionAr", "iconKey", "isActive", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "ServiceRequest": {
+      "title": "ServiceRequest",
+      "description": "Canonical service request with auto-classification metadata and isolated PII subcollection.",
+      "type": "object",
+      "properties": {
+        "requestNumber": { "type": "number" },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 100 },
+        "clientCode": { "type": "number" },
+        "serviceId": { "type": "string", "maxLength": 80 },
+        "serviceName": { "type": "string", "maxLength": 80 },
+        "categoryId": { "type": "string", "maxLength": 80 },
+        "autoClassifiedServiceId": { "type": "string", "maxLength": 80 },
+        "autoClassifiedConfidence": { "type": "number" },
+        "governorate": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "videoUrl": { "type": "string", "maxLength": 600 },
+        "videoDurationSec": { "type": "number" },
+        "audioUrl": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["open", "offers_received", "assigned", "on_the_way", "arrived", "in_progress", "completed", "cancelled"] },
+        "selectedProviderId": { "type": "string", "maxLength": 128 },
+        "selectedProviderName": { "type": "string", "maxLength": 100 },
+        "selectedOfferId": { "type": "string", "maxLength": 128 },
+        "estimatedArrivalMin": { "type": "number" },
+        "mutualAccepted": { "type": "boolean" },
+        "rated": { "type": "boolean" },
+        "offersCount": { "type": "number" },
+        "notifiedProviderCount": { "type": "number" },
+        "orderLat": { "type": "number" },
+        "orderLng": { "type": "number" },
+        "legacyOrderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestNumber", "clientId", "clientName", "clientCode", "serviceId", "serviceName", "governorate", "city", "district", "description", "status", "mutualAccepted", "rated", "offersCount", "createdAt", "updatedAt"]
+    },
+    "ServiceOffer": {
+      "title": "ServiceOffer",
+      "description": "Provider offer submitted for a service request with ETA minutes and optional price estimate.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128 },
+        "requestNumber": { "type": "number" },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "providerId": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "maxLength": 100 },
+        "providerCode": { "type": "number" },
+        "serviceId": { "type": "string", "maxLength": 80 },
+        "etaMinutes": { "type": "number" },
+        "estimatedPriceEgp": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "withdrawn"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "requestNumber", "clientId", "providerId", "providerName", "providerCode", "serviceId", "etaMinutes", "status", "createdAt", "updatedAt"]
+    },
+    "RatingRecord": {
+      "title": "RatingRecord",
+      "description": "Single verified rating per completed service request.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128 },
+        "requestNumber": { "type": "number" },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 100 },
+        "providerId": { "type": "string", "maxLength": 128 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "requestNumber", "clientId", "clientName", "providerId", "rating", "comment", "createdAt"]
+    },
+    "ProviderBadge": {
+      "title": "ProviderBadge",
+      "description": "Achievement badge awarded to a provider by trusted server logic or Admin.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["verified_pro", "top_rated", "trusted_5", "trusted_25", "fast_responder"] },
+        "labelAr": { "type": "string", "maxLength": 80 },
+        "descriptionAr": { "type": "string", "maxLength": 240 },
+        "awardedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "type", "labelAr", "descriptionAr", "awardedAt"]
+    },
+    "ProviderVerificationRecord": {
+      "title": "ProviderVerificationRecord",
+      "description": "KYC review queue entry restricted to owning provider and Admin.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "maxLength": 100 },
+        "userCode": { "type": "number" },
+        "specialtyId": { "type": "string", "maxLength": 80 },
+        "specialtyName": { "type": "string", "maxLength": 80 },
+        "idFrontUrl": { "type": "string", "maxLength": 600 },
+        "idBackUrl": { "type": "string", "maxLength": 600 },
+        "selfieVideoUrl": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["pending", "needs_info", "approved", "rejected"] },
+        "reviewerNote": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "providerName", "userCode", "specialtyId", "specialtyName", "status", "submittedAt", "updatedAt"]
+    },
+    "AdminSettingsRecord": {
+      "title": "AdminSettingsRecord",
+      "description": "Central platform settings restricted to Admin and approved providers (read).",
+      "type": "object",
+      "properties": {
+        "providerFeeEgp": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "allowNewRegistrations": { "type": "boolean" },
+        "dispatchRadiusKm": { "type": "number" },
+        "supportPhone": { "type": "string", "maxLength": 30 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerFeeEgp", "currency", "allowNewRegistrations", "dispatchRadiusKm", "updatedAt"]
+    },
+    "ReportRecord": {
+      "title": "ReportRecord",
+      "description": "Complaints, abuse reports, and dispute tickets.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "maxLength": 128 },
+        "reporterName": { "type": "string", "maxLength": 100 },
+        "reporterCode": { "type": "number" },
+        "targetType": { "type": "string", "enum": ["provider", "client", "request", "system"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved", "dismissed"] },
+        "adminNote": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reporterName", "reporterCode", "targetType", "subject", "description", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Append-only log of critical Admin and server operations without PII or secrets.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "admin", "system"] },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetCollection": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorRole", "action", "targetCollection", "targetId", "summary", "createdAt"]
     }
   },
   "firestore": {
@@ -397,6 +589,50 @@
     "/fcmTokens/{uid}": {
       "schema": { "$ref": "#/entities/FcmTokenRecord" },
       "description": "Private FCM push device tokens strictly restricted to owner and admin."
+    },
+    "/customers/{uid}": {
+      "schema": { "$ref": "#/entities/CustomerRecord" },
+      "description": "Canonical non-PII customer records and request stats."
+    },
+    "/service_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/ServiceCategoryGroup" },
+      "description": "Canonical top-level service category groups managed by Admin."
+    },
+    "/service_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ServiceRequest" },
+      "description": "Canonical service requests supporting auto-classification and offers."
+    },
+    "/service_requests/{requestId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/OrderPrivateContact" },
+      "description": "Mutual-acceptance gated customer contact details for canonical service requests."
+    },
+    "/offers/{offerId}": {
+      "schema": { "$ref": "#/entities/ServiceOffer" },
+      "description": "Provider offers with ETA minutes and optional price estimates."
+    },
+    "/ratings/{ratingId}": {
+      "schema": { "$ref": "#/entities/RatingRecord" },
+      "description": "Canonical verified ratings linked to completed service requests."
+    },
+    "/badges/{badgeId}": {
+      "schema": { "$ref": "#/entities/ProviderBadge" },
+      "description": "Achievement badges awarded to service providers by Admin or server triggers."
+    },
+    "/provider_verifications/{verificationId}": {
+      "schema": { "$ref": "#/entities/ProviderVerificationRecord" },
+      "description": "KYC review queue strictly isolated to owning provider and Admin."
+    },
+    "/admin_settings/{docId}": {
+      "schema": { "$ref": "#/entities/AdminSettingsRecord" },
+      "description": "Canonical platform configuration restricted to Admin and approved providers."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportRecord" },
+      "description": "User-submitted reports and dispute tickets."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogRecord" },
+      "description": "Append-only audit trail for Admin and server actions."
     }
   }
 }

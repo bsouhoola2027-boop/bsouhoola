@@ -102,9 +102,10 @@ public class NativeGoogleAuthPlugin extends Plugin {
                 PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
                 SigningInfo signingInfo = info.signingInfo;
                 if (signingInfo != null) {
-                    signatures = signingInfo.hasMultipleSigners()
-                        ? signingInfo.getApkContentsSigners()
-                        : signingInfo.getSigningCertificateHistory();
+                    signatures = signingInfo.getApkContentsSigners();
+                    if (signatures == null || signatures.length == 0) {
+                        signatures = signingInfo.getSigningCertificateHistory();
+                    }
                 }
             } else {
                 PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
@@ -113,8 +114,9 @@ public class NativeGoogleAuthPlugin extends Plugin {
             if (signatures == null || signatures.length == 0) {
                 return "";
             }
+            Signature currentSig = signatures[signatures.length - 1];
             MessageDigest md = MessageDigest.getInstance(algorithm);
-            byte[] digest = md.digest(signatures[0].toByteArray());
+            byte[] digest = md.digest(currentSig.toByteArray());
             StringBuilder sb = new StringBuilder(digest.length * 3);
             for (int i = 0; i < digest.length; i++) {
                 if (i > 0) sb.append(':');

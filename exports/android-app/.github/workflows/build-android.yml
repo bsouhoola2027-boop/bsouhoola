@@ -200,6 +200,7 @@ jobs:
           else
             echo "::warning::GOOGLE_SERVICES_JSON secret is not set; native FCM push plugin skipped until added and Google Sign-In SHA-1 verification cannot run."
             echo "FCM_STATUS=MISSING_SECRET" >> "$GITHUB_ENV"
+            echo "GOOGLE_SIGNIN_STATUS=MISSING_GOOGLE_SERVICES_JSON_SECRET" >> "$GITHUB_ENV"
           fi
 
       - name: Build Signed Release APK & AAB with Gradle 8.11.1

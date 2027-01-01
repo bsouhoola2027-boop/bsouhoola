@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onOrderMutualAcceptedRecordFee = exports.onNewOrderNotifyProviders = void 0;
+exports.onVerificationUpdatedSyncProvider = exports.onRatingCreatedUpdateBadges = exports.onOfferCreatedNotifyClient = exports.onNewServiceRequestNotifyProviders = exports.onOrderMutualAcceptedRecordFee = exports.onNewOrderNotifyProviders = void 0;
 const admin = __importStar(require("firebase-admin"));
 const firestore_1 = require("firebase-functions/v2/firestore");
 admin.initializeApp();
@@ -283,5 +283,360 @@ exports.onOrderMutualAcceptedRecordFee = (0, firestore_1.onDocumentUpdated)({
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
     }
+});
+async function sendFcmToUsers(userIds, notification, data) {
+    if (userIds.length === 0)
+        return;
+    const tokenRecords = [];
+    const tokenSnaps = await Promise.all(userIds.map((uid) => db.collection('fcmTokens').doc(uid).get()));
+    tokenSnaps.forEach((snap) => {
+        if (!snap.exists)
+            return;
+        const tokens = snap.data()?.tokens || [];
+        tokens.forEach((token) => {
+            if (typeof token === 'string' && token.length > 10) {
+                tokenRecords.push({ uid: snap.id, token });
+            }
+        });
+    });
+    if (tokenRecords.length === 0)
+        return;
+    for (let i = 0; i < tokenRecords.length; i += 500) {
+        const slice = tokenRecords.slice(i, i + 500);
+        try {
+            const response = await admin.messaging().sendEachForMulticast({
+                tokens: slice.map((r) => r.token),
+                notification,
+                data,
+            });
+            const staleByUid = new Map();
+            response.responses.forEach((res, idx) => {
+                if (res.success)
+                    return;
+                const errCode = res.error?.code || '';
+                if (errCode === 'messaging/registration-token-not-registered' ||
+                    errCode === 'messaging/invalid-registration-token') {
+                    const rec = slice[idx];
+                    const list = staleByUid.get(rec.uid) || [];
+                    list.push(rec.token);
+                    staleByUid.set(rec.uid, list);
+                }
+            });
+            for (const [uid, staleTokens] of staleByUid.entries()) {
+                await db.collection('fcmTokens').doc(uid).update({
+                    tokens: admin.firestore.FieldValue.arrayRemove(...staleTokens),
+                    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                }).catch(() => { });
+            }
+        }
+        catch (err) {
+            console.error('FCM multicast send error:', err);
+        }
+    }
+}
+const BADGE_METADATA = {
+    verified_pro: {
+        labelAr: 'مقدم خدمة موثّق',
+        descriptionAr: 'تم التحقق من الهوية والمستندات واعتماد الحساب من الإدارة.',
+    },
+    top_rated: {
+        labelAr: 'تقييم ممتاز',
+        descriptionAr: 'حصل على متوسط تقييم 4.5 نجوم أو أكثر من 3 تقييمات على الأقل.',
+    },
+    trusted_5: {
+        labelAr: 'فني موثوق',
+        descriptionAr: 'أتم 5 طلبات مكتملة بنجاح عبر منصة بسهولة.',
+    },
+    trusted_25: {
+        labelAr: 'خبير بسهولة',
+        descriptionAr: 'أتم 25 طلباً مكتملاً بنجاح عبر منصة بسهولة.',
+    },
+};
+async function awardBadgeIfMissing(providerId, type) {
+    const meta = BADGE_METADATA[type];
+    if (!meta)
+        return;
+    const badgeRef = db.collection('badges').doc(`${providerId}_${type}`);
+    try {
+        await badgeRef.create({
+            providerId,
+            type,
+            labelAr: meta.labelAr,
+            descriptionAr: meta.descriptionAr,
+            awardedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+    }
+    catch (err) {
+        const code = err?.code;
+        if (code !== 6 && code !== 'already-exists') {
+            console.error('Failed to award badge:', providerId, type, err);
+        }
+    }
+}
+/**
+ * Triggered when a canonical service request is created in /service_requests/{requestId}.
+ * Dispatches deduplicated notifications + FCM push strictly to approved available providers
+ * in the matching specialty within 40 km (or same governorate if coords are missing).
+ */
+exports.onNewServiceRequestNotifyProviders = (0, firestore_1.onDocumentCreated)({
+    document: 'service_requests/{requestId}',
+    database: DATABASE_ID,
+}, async (event) => {
+    const req = event.data?.data();
+    const requestId = event.params.requestId;
+    if (!req || req.status !== 'open' || !req.serviceId)
+        return;
+    let clientLat = req.orderLat;
+    let clientLng = req.orderLng;
+    try {
+        const contactSnap = await db
+            .collection('service_requests')
+            .doc(requestId)
+            .collection('private')
+            .doc('contact')
+            .get();
+        if (contactSnap.exists) {
+            const contact = contactSnap.data();
+            if (isValidCoords(contact?.latitude, contact?.longitude)) {
+                clientLat = contact?.latitude;
+                clientLng = contact?.longitude;
+            }
+        }
+    }
+    catch {
+        // Fallback to rounded request coordinates
+    }
+    const hasClientCoords = isValidCoords(clientLat, clientLng);
+    if (hasClientCoords && !isInsideEgypt(clientLat, clientLng))
+        return;
+    const providersSnap = await db
+        .collection('providers')
+        .where('specialtyId', '==', req.serviceId)
+        .where('isAvailable', '==', true)
+        .where('status', '==', 'approved')
+        .limit(200)
+        .get();
+    const matchedProviderIds = [];
+    for (const docSnap of providersSnap.docs) {
+        if (docSnap.id === req.clientId)
+            continue;
+        const p = docSnap.data();
+        if (p.status !== 'approved' || p.isAvailable !== true || p.specialtyId !== req.serviceId)
+            continue;
+        if (isValidCoords(p.latitude, p.longitude) && !isInsideEgypt(p.latitude, p.longitude))
+            continue;
+        if (hasClientCoords) {
+            if (!isInsideEgypt(p.latitude, p.longitude))
+                continue;
+            const distKm = calculateDistanceKm(clientLat, clientLng, p.latitude, p.longitude);
+            if (distKm > ORDER_DISPATCH_RADIUS_KM)
+                continue;
+        }
+        else if (p.governorate !== req.governorate) {
+            continue;
+        }
+        matchedProviderIds.push(docSnap.id);
+    }
+    const title = `طلب ${req.serviceName} جديد #${req.requestNumber}`;
+    const body = `منطقة ${req.city} – ${req.district}. افتح الطلب لإرسال عرضك.`;
+    const newlyNotifiedIds = [];
+    for (const providerId of matchedProviderIds) {
+        const notifId = `req_${requestId}_${providerId}`;
+        try {
+            await db.collection('notifications').doc(notifId).create({
+                recipientId: providerId,
+                title,
+                body,
+                orderId: requestId,
+                isRead: false,
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+            newlyNotifiedIds.push(providerId);
+        }
+        catch (err) {
+            const code = err?.code;
+            if (code !== 6 && code !== 'already-exists') {
+                console.error('Failed to create request notification:', notifId, err);
+            }
+        }
+    }
+    await db.collection('service_requests').doc(requestId).update({
+        notifiedProviderCount: matchedProviderIds.length,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }).catch(() => { });
+    await sendFcmToUsers(newlyNotifiedIds, { title, body }, { requestId, serviceId: String(req.serviceId), type: 'new_service_request' });
+});
+/**
+ * Triggered when a provider submits an offer in /offers/{offerId}.
+ * Updates offersCount & status (open -> offers_received) on the request and notifies the client.
+ */
+exports.onOfferCreatedNotifyClient = (0, firestore_1.onDocumentCreated)({
+    document: 'offers/{offerId}',
+    database: DATABASE_ID,
+}, async (event) => {
+    const offer = event.data?.data();
+    const offerId = event.params.offerId;
+    if (!offer || !offer.requestId || !offer.clientId)
+        return;
+    const reqRef = db.collection('service_requests').doc(String(offer.requestId));
+    await db.runTransaction(async (tx) => {
+        const reqSnap = await tx.get(reqRef);
+        if (!reqSnap.exists)
+            return;
+        const reqData = reqSnap.data() || {};
+        const nextCount = Number(reqData.offersCount || 0) + 1;
+        const patch = {
+            offersCount: nextCount,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        };
+        if (reqData.status === 'open') {
+            patch.status = 'offers_received';
+        }
+        tx.update(reqRef, patch);
+    }).catch((err) => {
+        console.error('Failed to update offersCount for offer:', offerId, err);
+    });
+    const priceText = typeof offer.estimatedPriceEgp === 'number' && offer.estimatedPriceEgp > 0
+        ? ` – تقدير ${offer.estimatedPriceEgp} ج.م`
+        : '';
+    const title = `عرض جديد على طلبك #${offer.requestNumber}`;
+    const body = `${offer.providerName} متاح خلال ${offer.etaMinutes} دقيقة${priceText}.`;
+    const notifId = `offer_${offerId}`;
+    try {
+        await db.collection('notifications').doc(notifId).create({
+            recipientId: String(offer.clientId),
+            title,
+            body,
+            orderId: String(offer.requestId),
+            isRead: false,
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+    }
+    catch (err) {
+        const code = err?.code;
+        if (code !== 6 && code !== 'already-exists') {
+            console.error('Failed to notify client for offer:', notifId, err);
+        }
+    }
+    await sendFcmToUsers([String(offer.clientId)], { title, body }, { requestId: String(offer.requestId), offerId, type: 'new_offer' });
+});
+/**
+ * Triggered when a verified rating is created in /ratings/{ratingId}.
+ * Safely recalculates provider totals & awards achievement badges deterministically.
+ */
+exports.onRatingCreatedUpdateBadges = (0, firestore_1.onDocumentCreated)({
+    document: 'ratings/{ratingId}',
+    database: DATABASE_ID,
+}, async (event) => {
+    const rating = event.data?.data();
+    const ratingId = event.params.ratingId;
+    if (!rating || !rating.providerId || typeof rating.rating !== 'number')
+        return;
+    const providerId = String(rating.providerId);
+    const providerRef = db.collection('providers').doc(providerId);
+    const ledgerRef = db.collection('audit_logs').doc(`rating_applied_${ratingId}`);
+    let stats = null;
+    await db.runTransaction(async (tx) => {
+        const [provSnap, appliedSnap] = await Promise.all([tx.get(providerRef), tx.get(ledgerRef)]);
+        if (!provSnap.exists || appliedSnap.exists)
+            return;
+        const p = provSnap.data() || {};
+        const nextSum = Number(p.ratingSum || 0) + Math.max(1, Math.min(5, rating.rating));
+        const nextCount = Number(p.ratingCount || 0) + 1;
+        tx.update(providerRef, {
+            ratingSum: nextSum,
+            ratingCount: nextCount,
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        tx.create(ledgerRef, {
+            actorUid: 'system',
+            actorRole: 'system',
+            action: 'rating_aggregated',
+            targetCollection: 'providers',
+            targetId: providerId,
+            summary: `Applied rating ${ratingId} (${rating.rating}/5)`,
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        stats = {
+            isApproved: p.status === 'approved',
+            completedOrders: Number(p.completedOrders || 0),
+            ratingSum: nextSum,
+            ratingCount: nextCount,
+        };
+    }).catch((err) => {
+        console.error('Failed to aggregate rating:', ratingId, err);
+    });
+    if (!stats)
+        return;
+    const finalStats = stats;
+    if (finalStats.isApproved)
+        await awardBadgeIfMissing(providerId, 'verified_pro');
+    if (finalStats.completedOrders >= 5)
+        await awardBadgeIfMissing(providerId, 'trusted_5');
+    if (finalStats.completedOrders >= 25)
+        await awardBadgeIfMissing(providerId, 'trusted_25');
+    if (finalStats.ratingCount >= 3 && finalStats.ratingSum / finalStats.ratingCount >= 4.5) {
+        await awardBadgeIfMissing(providerId, 'top_rated');
+    }
+});
+/**
+ * Triggered when Admin updates a verification record in /provider_verifications/{verificationId}.
+ * Syncs provider status, awards verified_pro badge on approval, writes an audit log, and notifies provider.
+ */
+exports.onVerificationUpdatedSyncProvider = (0, firestore_1.onDocumentUpdated)({
+    document: 'provider_verifications/{verificationId}',
+    database: DATABASE_ID,
+}, async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (!before || !after || before.status === after.status)
+        return;
+    const providerId = String(after.providerId || event.params.verificationId);
+    const nextStatus = String(after.status);
+    if (!['approved', 'rejected', 'needs_info'].includes(nextStatus))
+        return;
+    const provPatch = {
+        status: nextStatus,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    };
+    if (after.reviewerNote) {
+        provPatch.adminNote = String(after.reviewerNote).slice(0, 500);
+    }
+    if (nextStatus !== 'approved') {
+        provPatch.isAvailable = false;
+    }
+    await db.collection('providers').doc(providerId).update(provPatch).catch((err) => {
+        console.error('Failed to sync provider status from verification:', providerId, err);
+    });
+    if (nextStatus === 'approved') {
+        await awardBadgeIfMissing(providerId, 'verified_pro');
+    }
+    const titleMap = {
+        approved: 'تم اعتماد حسابك كمقدم خدمة',
+        needs_info: 'مطلوب استكمال بيانات التوثيق',
+        rejected: 'تم رفض طلب التوثيق',
+    };
+    const bodyMap = {
+        approved: 'مبروك! يمكنك الآن استقبال الطلبات وإرسال عروضك للعملاء.',
+        needs_info: String(after.reviewerNote || 'يرجى مراجعة المستندات وإعادة رفعها بوضوح.'),
+        rejected: String(after.reviewerNote || 'يمكنك التواصل مع الإدارة لمعرفة التفاصيل.'),
+    };
+    await db.collection('audit_logs').add({
+        actorUid: String(after.reviewedBy || 'system'),
+        actorRole: after.reviewedBy ? 'admin' : 'system',
+        action: `verification_${nextStatus}`,
+        targetCollection: 'provider_verifications',
+        targetId: event.params.verificationId,
+        summary: `Verification status changed ${before.status} -> ${nextStatus} for ${providerId}`,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    }).catch(() => { });
+    await db.collection('notifications').add({
+        recipientId: providerId,
+        title: titleMap[nextStatus],
+        body: bodyMap[nextStatus].slice(0, 400),
+        isRead: false,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    }).catch(() => { });
+    await sendFcmToUsers([providerId], { title: titleMap[nextStatus], body: bodyMap[nextStatus].slice(0, 400) }, { verificationId: event.params.verificationId, status: nextStatus, type: 'verification_update' });
 });
 //# sourceMappingURL=index.js.map

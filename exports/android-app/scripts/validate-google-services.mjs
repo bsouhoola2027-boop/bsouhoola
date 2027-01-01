@@ -343,6 +343,11 @@ if (rawPlaySha256) {
 
 appendSummary(summaryLines);
 
+if (process.env.GITHUB_ENV) {
+  const statusVal = issues.length === 0 ? 'VERIFIED' : 'NEEDS_FIREBASE_SHA1_UPDATE';
+  fs.appendFileSync(process.env.GITHUB_ENV, `GOOGLE_SIGNIN_STATUS=${statusVal}\n`, 'utf8');
+}
+
 if (issues.length > 0) {
   for (const msg of issues) {
     console.warn(`::warning::${msg}`);

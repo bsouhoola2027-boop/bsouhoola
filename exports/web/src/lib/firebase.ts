@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import { browserLocalPersistence, getAuth, GoogleAuthProvider, setPersistence } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
@@ -52,6 +53,23 @@ export function resolveLoginAuthTarget(raw: string): ResolvedLoginTarget | null 
 }
 
 export const app = initializeApp(firebaseConfig);
+
+// Optional Firebase App Check (enabled only when VITE_FIREBASE_APP_CHECK_SITE_KEY is provided)
+export const appCheck = (() => {
+  if (typeof window === 'undefined') return null;
+  const siteKey = import.meta.env.VITE_FIREBASE_APP_CHECK_SITE_KEY;
+  if (!siteKey || typeof siteKey !== 'string' || !siteKey.trim()) return null;
+  try {
+    return initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(siteKey.trim()),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (err) {
+    console.warn('[B.souHooLA AppCheck] optional initialization skipped:', err);
+    return null;
+  }
+})();
+
 export const db = (() => {
   try {
     return initializeFirestore(

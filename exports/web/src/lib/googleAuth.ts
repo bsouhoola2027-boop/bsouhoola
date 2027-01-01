@@ -61,6 +61,7 @@ interface CapacitorGlobal {
 const REDIRECT_ROLE_KEY = 'bsouhoola_google_redirect_role';
 const MAX_DIAGNOSTIC_LOG = 12;
 const diagnosticHistory: AuthDiagnosticEntry[] = [];
+let signInInFlight = false;
 
 function getCapacitor(): CapacitorGlobal | null {
   if (typeof window === 'undefined') return null;
@@ -107,6 +108,8 @@ function extractRawErrorCode(error: unknown): string {
   if (authMatch) return authMatch[0].toLowerCase();
   const nativeMatch = msg.match(/NATIVE_GOOGLE_[A-Z0-9_]+/);
   if (nativeMatch) return nativeMatch[0];
+  const oauthMatch = msg.match(/\b(redirect_uri_mismatch|invalid_client|access_denied)\b/i);
+  if (oauthMatch) return oauthMatch[1].toLowerCase();
   return 'unknown';
 }
 
@@ -153,6 +156,9 @@ function categorizeErrorCode(code: string): AuthDiagnosticCategory {
     code === 'auth/invalid-client-id' ||
     code === 'auth/account-exists-with-different-credential' ||
     code === 'auth/invalid-credential' ||
+    code === 'redirect_uri_mismatch' ||
+    code === 'invalid_client' ||
+    code === 'access_denied' ||
     code === 'NATIVE_GOOGLE_12500' ||
     code === 'NATIVE_GOOGLE_12502' ||
     code === 'MISSING_ID_TOKEN'
@@ -256,6 +262,18 @@ export function formatGoogleAuthErrorAr(
     'auth/invalid-client-id': {
       category: 'oauth',
       message: 'معرّف OAuth Client غير متطابق مع إعدادات مشروع Firebase. (الرمز: auth/invalid-client-id)',
+    },
+    redirect_uri_mismatch: {
+      category: 'oauth',
+      message: `عنوان إعادة التوجيه (redirect_uri) غير مضاف في Google Cloud Console -> Credentials -> Web OAuth Client (${FIREBASE_CONFIG.authDomain}/__/auth/handler). (الرمز: redirect_uri_mismatch)`,
+    },
+    invalid_client: {
+      category: 'oauth',
+      message: 'معرّف OAuth Client غير صالح أو محذوف في Google Cloud Console. تحقق من تطابق Web Client ID مع مشروع Firebase. (الرمز: invalid_client)',
+    },
+    access_denied: {
+      category: 'cancelled',
+      message: 'تم رفض صلاحية الدخول بحساب Google أو أن التطبيق في وضع الاختبار وهذا البريد غير مضاف في Test users داخل Google Cloud Console. (الرمز: access_denied)',
     },
     'auth/invalid-api-key': {
       category: 'config',
@@ -398,79 +416,94 @@ export async function signInWithGoogleUnified(
     throw err;
   }
 
-  validateFirebaseWebConfig();
-  googleProvider.setCustomParameters({ prompt: 'select_account' });
-
-  // 1) Android Native APK path
-  if (isNativeAndroidCapacitor()) {
-    const bridge = getNativeGoogleBridge();
-    if (!bridge) {
-      const err = new Error('NATIVE_BRIDGE_MISSING') as Error & { code?: string };
-      err.code = 'NATIVE_BRIDGE_MISSING';
-      throw err;
-    }
-
-    let nativeRes: NativeGoogleAuthResult;
-    try {
-      nativeRes = await bridge.signIn({
-        serverClientId: FIREBASE_CONFIG.oAuthClientId,
-      });
-    } catch (nativeErr) {
-      const code = extractRawErrorCode(nativeErr);
-      const rawMsg = nativeErr instanceof Error ? nativeErr.message : String(nativeErr || '');
-      const wrapped = new Error(rawMsg ? `${code} ${rawMsg}` : code) as Error & { code?: string };
-      wrapped.code = code;
-      throw wrapped;
-    }
-
-    if (!nativeRes?.idToken) {
-      const err = new Error('MISSING_ID_TOKEN') as Error & { code?: string };
-      err.code = 'MISSING_ID_TOKEN';
-      throw err;
-    }
-
-    try {
-      const fbCred = GoogleAuthProvider.credential(nativeRes.idToken);
-      const userCred = await signInWithCredential(auth, fbCred);
-      return { status: 'signed_in', credential: userCred };
-    } catch (credErr) {
-      recordAuthDiagnostic({
-        stage: 'firebase-credential',
-        code: extractRawErrorCode(credErr),
-        summary: 'Failed to exchange Google ID token with Firebase Auth.',
-      });
-      throw credErr;
-    }
+  if (signInInFlight) {
+    const err = new Error('auth/redirect-operation-pending') as Error & { code?: string };
+    err.code = 'auth/redirect-operation-pending';
+    throw err;
   }
 
-  // 2) Website / Browser path
-  try {
-    const userCred = await signInWithPopup(auth, googleProvider);
-    return { status: 'signed_in', credential: userCred };
-  } catch (popupErr) {
-    const code = extractRawErrorCode(popupErr);
-    const canFallbackToRedirect =
-      !isInIframe() &&
-      (code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment');
+  validateFirebaseWebConfig();
+  googleProvider.setCustomParameters({ prompt: 'select_account' });
+  signInInFlight = true;
 
-    if (canFallbackToRedirect) {
-      recordAuthDiagnostic({
-        stage: 'redirect-start',
-        code,
-        category: 'redirect',
-        summary: 'Popup unavailable in browser; switching cleanly to signInWithRedirect.',
-      });
-      try {
-        window.sessionStorage.setItem(REDIRECT_ROLE_KEY, intendedRole);
-      } catch {
-        // Ignore sessionStorage restrictions
+  let redirecting = false;
+  try {
+    // 1) Android Native APK path
+    if (isNativeAndroidCapacitor()) {
+      const bridge = getNativeGoogleBridge();
+      if (!bridge) {
+        const err = new Error('NATIVE_BRIDGE_MISSING') as Error & { code?: string };
+        err.code = 'NATIVE_BRIDGE_MISSING';
+        throw err;
       }
-      await signInWithRedirect(auth, googleProvider);
-      return { status: 'redirecting' };
+
+      let nativeRes: NativeGoogleAuthResult;
+      try {
+        nativeRes = await bridge.signIn({
+          serverClientId: FIREBASE_CONFIG.oAuthClientId,
+        });
+      } catch (nativeErr) {
+        const code = extractRawErrorCode(nativeErr);
+        const rawMsg = nativeErr instanceof Error ? nativeErr.message : String(nativeErr || '');
+        const wrapped = new Error(rawMsg ? `${code} ${rawMsg}` : code) as Error & { code?: string };
+        wrapped.code = code;
+        throw wrapped;
+      }
+
+      if (!nativeRes?.idToken) {
+        const err = new Error('MISSING_ID_TOKEN') as Error & { code?: string };
+        err.code = 'MISSING_ID_TOKEN';
+        throw err;
+      }
+
+      try {
+        const fbCred = GoogleAuthProvider.credential(nativeRes.idToken);
+        const userCred = await signInWithCredential(auth, fbCred);
+        return { status: 'signed_in', credential: userCred };
+      } catch (credErr) {
+        recordAuthDiagnostic({
+          stage: 'firebase-credential',
+          code: extractRawErrorCode(credErr),
+          summary: 'Failed to exchange Google ID token with Firebase Auth.',
+        });
+        throw credErr;
+      }
     }
 
-    throw popupErr;
+    // 2) Website / Browser path
+    try {
+      const userCred = await signInWithPopup(auth, googleProvider);
+      return { status: 'signed_in', credential: userCred };
+    } catch (popupErr) {
+      const code = extractRawErrorCode(popupErr);
+      const canFallbackToRedirect =
+        !isInIframe() &&
+        (code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment');
+
+      if (canFallbackToRedirect) {
+        recordAuthDiagnostic({
+          stage: 'redirect-start',
+          code,
+          category: 'redirect',
+          summary: 'Popup unavailable in browser; switching cleanly to signInWithRedirect.',
+        });
+        try {
+          window.sessionStorage.setItem(REDIRECT_ROLE_KEY, intendedRole);
+        } catch {
+          // Ignore sessionStorage restrictions
+        }
+        redirecting = true;
+        await signInWithRedirect(auth, googleProvider);
+        return { status: 'redirecting' };
+      }
+
+      throw popupErr;
+    }
+  } finally {
+    if (!redirecting) {
+      signInInFlight = false;
+    }
   }
 }
 

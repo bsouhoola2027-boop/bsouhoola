@@ -1032,5 +1032,580 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
     }
+
+    // ---------------------------------------------------------
+    // Canonical Dual-Schema Validation Blueprints (v2)
+    // ---------------------------------------------------------
+    function isValidCustomerRecord(data) {
+      return data.keys().hasAll([
+          'uid', 'userCode', 'displayName', 'governorate', 'city', 'district',
+          'totalRequests', 'completedRequests', 'accountStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'userCode', 'displayName', 'governorate', 'city', 'district',
+          'totalRequests', 'completedRequests', 'accountStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.userCode is number && data.userCode >= 1000 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.governorate is string && data.governorate.size() <= 60 &&
+        data.city is string && data.city.size() <= 60 &&
+        data.district is string && data.district.size() <= 80 &&
+        data.totalRequests is number && data.totalRequests >= 0 &&
+        data.completedRequests is number && data.completedRequests >= 0 &&
+        data.accountStatus in ['active', 'suspended', 'banned'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidServiceCategoryGroup(data) {
+      return data.keys().hasAll(['nameAr', 'descriptionAr', 'iconKey', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nameAr', 'descriptionAr', 'iconKey', 'isActive', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        data.nameAr is string && data.nameAr.size() >= 2 && data.nameAr.size() <= 80 &&
+        data.descriptionAr is string && data.descriptionAr.size() <= 300 &&
+        data.iconKey is string && data.iconKey.size() <= 40 &&
+        data.isActive is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidServiceRequest(data) {
+      return data.keys().hasAll([
+          'requestNumber', 'clientId', 'clientName', 'clientCode',
+          'serviceId', 'serviceName', 'governorate', 'city', 'district',
+          'description', 'status', 'mutualAccepted', 'rated', 'offersCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestNumber', 'clientId', 'clientName', 'clientCode',
+          'serviceId', 'serviceName', 'categoryId',
+          'autoClassifiedServiceId', 'autoClassifiedConfidence',
+          'governorate', 'city', 'district', 'description',
+          'photoUrl', 'videoUrl', 'videoDurationSec', 'audioUrl',
+          'status', 'selectedProviderId', 'selectedProviderName',
+          'selectedOfferId', 'estimatedArrivalMin',
+          'mutualAccepted', 'rated', 'offersCount', 'notifiedProviderCount',
+          'orderLat', 'orderLng', 'legacyOrderId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.requestNumber is number && data.requestNumber >= 1000 &&
+        data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128 &&
+        data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 100 &&
+        data.clientCode is number && data.clientCode >= 1000 &&
+        data.serviceId is string && data.serviceId.size() >= 1 && data.serviceId.size() <= 80 &&
+        data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 80 &&
+        isValidOptString(data, 'categoryId', 80) &&
+        isValidOptString(data, 'autoClassifiedServiceId', 80) &&
+        isValidOptNumber(data, 'autoClassifiedConfidence', 0, 1) &&
+        data.governorate is string && data.governorate.size() >= 1 && data.governorate.size() <= 60 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 60 &&
+        data.district is string && data.district.size() >= 1 && data.district.size() <= 80 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+        isSafeOptUrl(data, 'photoUrl', 600) &&
+        isSafeOptUrl(data, 'videoUrl', 600) &&
+        isValidOptNumber(data, 'videoDurationSec', 1, 60) &&
+        isSafeOptUrl(data, 'audioUrl', 600) &&
+        data.status in ['open', 'offers_received', 'assigned', 'on_the_way', 'arrived', 'in_progress', 'completed', 'cancelled'] &&
+        isValidOptString(data, 'selectedProviderId', 128) &&
+        isValidOptString(data, 'selectedProviderName', 100) &&
+        isValidOptString(data, 'selectedOfferId', 128) &&
+        isValidOptNumber(data, 'estimatedArrivalMin', 1, 1440) &&
+        data.mutualAccepted is bool &&
+        data.rated is bool &&
+        data.offersCount is number && data.offersCount >= 0 && data.offersCount <= 500 &&
+        isValidOptNumber(data, 'notifiedProviderCount', 0, 500) &&
+        isValidOptNumber(data, 'orderLat', -90, 90) &&
+        isValidOptNumber(data, 'orderLng', -180, 180) &&
+        isValidOptString(data, 'legacyOrderId', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidServiceOffer(data) {
+      return data.keys().hasAll([
+          'requestId', 'requestNumber', 'clientId', 'providerId',
+          'providerName', 'providerCode', 'serviceId', 'etaMinutes',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestId', 'requestNumber', 'clientId', 'providerId',
+          'providerName', 'providerCode', 'serviceId', 'etaMinutes',
+          'estimatedPriceEgp', 'note', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.requestId is string && data.requestId.size() >= 1 && data.requestId.size() <= 128 &&
+        data.requestNumber is number && data.requestNumber >= 1000 &&
+        data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128 &&
+        data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 128 &&
+        data.providerName is string && data.providerName.size() >= 1 && data.providerName.size() <= 100 &&
+        data.providerCode is number && data.providerCode >= 1000 &&
+        data.serviceId is string && data.serviceId.size() >= 1 && data.serviceId.size() <= 80 &&
+        data.etaMinutes is number && data.etaMinutes >= 5 && data.etaMinutes <= 1440 &&
+        isValidOptNumber(data, 'estimatedPriceEgp', 0, 100000) &&
+        isValidOptString(data, 'note', 400) &&
+        data.status in ['pending', 'accepted', 'rejected', 'withdrawn'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRatingRecord(data) {
+      return data.keys().hasAll([
+          'requestId', 'requestNumber', 'clientId', 'clientName',
+          'providerId', 'rating', 'comment', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestId', 'requestNumber', 'clientId', 'clientName',
+          'providerId', 'rating', 'comment', 'createdAt'
+        ]) &&
+        data.requestId is string && data.requestId.size() >= 1 && data.requestId.size() <= 128 &&
+        data.requestNumber is number && data.requestNumber >= 1000 &&
+        data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128 &&
+        data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 100 &&
+        data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 128 &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        data.comment is string && data.comment.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidProviderBadge(data) {
+      return data.keys().hasAll(['providerId', 'type', 'labelAr', 'descriptionAr', 'awardedAt']) &&
+        data.keys().hasOnly(['providerId', 'type', 'labelAr', 'descriptionAr', 'awardedAt']) &&
+        data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 128 &&
+        data.type in ['verified_pro', 'top_rated', 'trusted_5', 'trusted_25', 'fast_responder'] &&
+        data.labelAr is string && data.labelAr.size() >= 1 && data.labelAr.size() <= 80 &&
+        data.descriptionAr is string && data.descriptionAr.size() <= 240 &&
+        data.awardedAt is timestamp;
+    }
+
+    function isValidProviderVerification(data) {
+      return data.keys().hasAll([
+          'providerId', 'providerName', 'userCode', 'specialtyId',
+          'specialtyName', 'status', 'submittedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'providerId', 'providerName', 'userCode', 'specialtyId',
+          'specialtyName', 'idFrontUrl', 'idBackUrl', 'selfieVideoUrl',
+          'status', 'reviewerNote', 'reviewedBy', 'submittedAt', 'updatedAt'
+        ]) &&
+        data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 128 &&
+        data.providerName is string && data.providerName.size() >= 1 && data.providerName.size() <= 100 &&
+        data.userCode is number && data.userCode >= 1000 &&
+        data.specialtyId is string && data.specialtyId.size() >= 1 && data.specialtyId.size() <= 80 &&
+        data.specialtyName is string && data.specialtyName.size() >= 1 && data.specialtyName.size() <= 80 &&
+        isSafeOptUrl(data, 'idFrontUrl', 600) &&
+        isSafeOptUrl(data, 'idBackUrl', 600) &&
+        isSafeOptUrl(data, 'selfieVideoUrl', 600) &&
+        data.status in ['pending', 'needs_info', 'approved', 'rejected'] &&
+        isValidOptString(data, 'reviewerNote', 500) &&
+        isValidOptString(data, 'reviewedBy', 128) &&
+        data.submittedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminSettings(data) {
+      return data.keys().hasAll([
+          'providerFeeEgp', 'currency', 'allowNewRegistrations',
+          'dispatchRadiusKm', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'providerFeeEgp', 'currency', 'allowNewRegistrations',
+          'dispatchRadiusKm', 'supportPhone', 'updatedAt'
+        ]) &&
+        data.providerFeeEgp is number && data.providerFeeEgp >= 0 && data.providerFeeEgp <= 5000 &&
+        data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10 &&
+        data.allowNewRegistrations is bool &&
+        data.dispatchRadiusKm is number && data.dispatchRadiusKm >= 1 && data.dispatchRadiusKm <= 500 &&
+        isValidOptString(data, 'supportPhone', 30) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReportRecord(data) {
+      return data.keys().hasAll([
+          'reporterId', 'reporterName', 'reporterCode', 'targetType',
+          'subject', 'description', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reporterId', 'reporterName', 'reporterCode', 'targetType',
+          'targetId', 'subject', 'description', 'status', 'adminNote',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 &&
+        data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 100 &&
+        data.reporterCode is number && data.reporterCode >= 1000 &&
+        data.targetType in ['provider', 'client', 'request', 'system'] &&
+        isValidOptString(data, 'targetId', 128) &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 140 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1500 &&
+        data.status in ['open', 'in_review', 'resolved', 'dismissed'] &&
+        isValidOptString(data, 'adminNote', 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'actorRole', 'action', 'targetCollection',
+          'targetId', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'actorUid', 'actorRole', 'action', 'targetCollection',
+          'targetId', 'summary', 'createdAt'
+        ]) &&
+        data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+        data.actorRole in ['super_admin', 'admin', 'system'] &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.targetCollection is string && data.targetCollection.size() >= 1 && data.targetCollection.size() <= 80 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() <= 300 &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /customers (Zero PII)
+    // ---------------------------------------------------------
+    match /customers/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isVerifiedUser() &&
+        isValidCustomerRecord(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (isOwner(uid) && incoming().accountStatus == 'active' && incoming().totalRequests == 0 && incoming().completedRequests == 0));
+      allow update: if isValidId(uid) && isVerifiedUser() &&
+        isValidCustomerRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() || (
+            isOwner(uid) &&
+            incoming().userCode == existing().userCode &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().accountStatus == existing().accountStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'governorate', 'city', 'district', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /service_categories
+    // ---------------------------------------------------------
+    match /service_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isAdmin();
+      allow create: if isValidId(categoryId) && isAdmin() &&
+        isValidServiceCategoryGroup(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId) && isAdmin() &&
+        isValidServiceCategoryGroup(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /service_requests (+ /private/contact)
+    // ---------------------------------------------------------
+    match /service_requests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin() ||
+        (isVerifiedUser() && (
+          existing().clientId == request.auth.uid ||
+          existing().selectedProviderId == request.auth.uid ||
+          (existing().status in ['open', 'offers_received'] && isApprovedProviderForService(request.auth.uid, existing().serviceId))
+        ))
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.clientId == request.auth.uid ||
+          resource.data.selectedProviderId == request.auth.uid ||
+          (resource.data.status in ['open', 'offers_received'] && isApprovedProviderForService(request.auth.uid, resource.data.serviceId))
+        )
+      );
+      allow create: if isValidId(requestId) && isVerifiedUser() &&
+        isValidServiceRequest(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() || (
+            incoming().clientId == request.auth.uid &&
+            incoming().status == 'open' &&
+            incoming().mutualAccepted == false &&
+            incoming().rated == false &&
+            incoming().offersCount == 0 &&
+            !('selectedProviderId' in incoming())
+          )
+        );
+      allow update: if isValidId(requestId) && isVerifiedUser() &&
+        isValidServiceRequest(incoming()) &&
+        incoming().clientId == existing().clientId &&
+        incoming().requestNumber == existing().requestNumber &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          // Client marks completed request as rated
+          (
+            existing().status == 'completed' &&
+            existing().clientId == request.auth.uid &&
+            existing().rated == false &&
+            incoming().rated == true &&
+            incoming().status == 'completed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['rated', 'updatedAt'])
+          ) ||
+          // Client selects a winning offer atomically -> mutual acceptance unlocked
+          (
+            existing().clientId == request.auth.uid &&
+            existing().status in ['open', 'offers_received'] &&
+            incoming().status == 'assigned' &&
+            incoming().mutualAccepted == true &&
+            incoming().selectedOfferId is string &&
+            isValidId(incoming().selectedOfferId) &&
+            getAfter(/databases/$(database)/documents/offers/$(incoming().selectedOfferId)).data.requestId == requestId &&
+            getAfter(/databases/$(database)/documents/offers/$(incoming().selectedOfferId)).data.providerId == incoming().selectedProviderId &&
+            getAfter(/databases/$(database)/documents/offers/$(incoming().selectedOfferId)).data.status == 'accepted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'mutualAccepted', 'selectedOfferId',
+              'selectedProviderId', 'selectedProviderName',
+              'estimatedArrivalMin', 'updatedAt'
+            ])
+          ) ||
+          // Client cancels non-terminal request
+          (
+            existing().clientId == request.auth.uid &&
+            existing().status in ['open', 'offers_received', 'assigned'] &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Selected provider advances fulfillment lifecycle
+          (
+            existing().selectedProviderId == request.auth.uid &&
+            existing().mutualAccepted == true &&
+            (
+              (existing().status == 'assigned' && incoming().status == 'on_the_way') ||
+              (existing().status == 'on_the_way' && incoming().status == 'arrived') ||
+              (existing().status == 'arrived' && incoming().status == 'in_progress') ||
+              (existing().status in ['arrived', 'in_progress'] && incoming().status == 'completed')
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(requestId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(requestId) && docId == 'contact' && (
+          isAdmin() ||
+          (isVerifiedUser() && (
+            get(/databases/$(database)/documents/service_requests/$(requestId)).data.clientId == request.auth.uid ||
+            (
+              get(/databases/$(database)/documents/service_requests/$(requestId)).data.mutualAccepted == true &&
+              get(/databases/$(database)/documents/service_requests/$(requestId)).data.selectedProviderId == request.auth.uid
+            )
+          ))
+        );
+        allow create: if isValidId(requestId) && docId == 'contact' && isVerifiedUser() &&
+          isValidOrderPrivateContact(incoming()) &&
+          incoming().clientId == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          getAfter(/databases/$(database)/documents/service_requests/$(requestId)).data.clientId == request.auth.uid;
+        allow update: if isValidId(requestId) && docId == 'contact' && isVerifiedUser() &&
+          isValidOrderPrivateContact(incoming()) &&
+          incoming().clientId == existing().clientId &&
+          incoming().updatedAt == request.time &&
+          (isAdmin() || isOwner(existing().clientId));
+        allow delete: if isValidId(requestId) && isAdmin();
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /offers (Deterministic ID {requestId}_{providerId})
+    // ---------------------------------------------------------
+    match /offers/{offerId} {
+      allow get: if isValidId(offerId) && (
+        isAdmin() ||
+        (isVerifiedUser() && (
+          existing().clientId == request.auth.uid ||
+          existing().providerId == request.auth.uid
+        ))
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.clientId == request.auth.uid ||
+          resource.data.providerId == request.auth.uid
+        )
+      );
+      allow create: if isValidId(offerId) && isVerifiedUser() &&
+        isValidServiceOffer(incoming()) &&
+        offerId == incoming().requestId + '_' + incoming().providerId &&
+        incoming().providerId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isApprovedProviderForService(request.auth.uid, incoming().serviceId) &&
+        get(/databases/$(database)/documents/service_requests/$(incoming().requestId)).data.status in ['open', 'offers_received'] &&
+        get(/databases/$(database)/documents/service_requests/$(incoming().requestId)).data.clientId == incoming().clientId &&
+        get(/databases/$(database)/documents/service_requests/$(incoming().requestId)).data.serviceId == incoming().serviceId;
+      allow update: if isValidId(offerId) && isVerifiedUser() &&
+        isValidServiceOffer(incoming()) &&
+        incoming().requestId == existing().requestId &&
+        incoming().providerId == existing().providerId &&
+        incoming().clientId == existing().clientId &&
+        incoming().serviceId == existing().serviceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          // Client selects winning offer or rejects competing pending offer
+          (
+            existing().clientId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status in ['accepted', 'rejected'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Owning provider updates ETA/price/note or withdraws while pending
+          (
+            existing().providerId == request.auth.uid &&
+            existing().status in ['pending', 'withdrawn'] &&
+            incoming().status in ['pending', 'withdrawn'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'etaMinutes', 'estimatedPriceEgp', 'note', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(offerId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /ratings
+    // ---------------------------------------------------------
+    match /ratings/{ratingId} {
+      allow get: if isValidId(ratingId) && isVerifiedUser();
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.providerId == request.auth.uid ||
+          resource.data.clientId == request.auth.uid ||
+          resource.data.rating >= 1
+        )
+      );
+      allow create: if isValidId(ratingId) && isVerifiedUser() &&
+        isValidRatingRecord(incoming()) &&
+        incoming().createdAt == request.time &&
+        (
+          isAdmin() || (
+            incoming().requestId == ratingId &&
+            incoming().clientId == request.auth.uid &&
+            get(/databases/$(database)/documents/service_requests/$(ratingId)).data.clientId == request.auth.uid &&
+            get(/databases/$(database)/documents/service_requests/$(ratingId)).data.status == 'completed' &&
+            get(/databases/$(database)/documents/service_requests/$(ratingId)).data.selectedProviderId == incoming().providerId
+          )
+        );
+      allow update: if isValidId(ratingId) && isAdmin() && isValidRatingRecord(incoming());
+      allow delete: if isValidId(ratingId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /badges (Server/Admin Issued Only)
+    // ---------------------------------------------------------
+    match /badges/{badgeId} {
+      allow get: if isValidId(badgeId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(badgeId) && isAdmin() &&
+        isValidProviderBadge(incoming()) &&
+        incoming().awardedAt == request.time;
+      allow update: if isValidId(badgeId) && isAdmin() &&
+        isValidProviderBadge(incoming()) &&
+        incoming().providerId == existing().providerId;
+      allow delete: if isValidId(badgeId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /provider_verifications (Strict KYC Isolation)
+    // ---------------------------------------------------------
+    match /provider_verifications/{verificationId} {
+      allow get: if isValidId(verificationId) && (isAdmin() || isOwner(existing().providerId));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.providerId == request.auth.uid);
+      allow create: if isValidId(verificationId) && isVerifiedUser() &&
+        isValidProviderVerification(incoming()) &&
+        incoming().submittedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() || (
+            isOwner(verificationId) &&
+            incoming().providerId == request.auth.uid &&
+            incoming().status == 'pending' &&
+            !('reviewerNote' in incoming()) &&
+            !('reviewedBy' in incoming())
+          )
+        );
+      allow update: if isValidId(verificationId) && isVerifiedUser() &&
+        isValidProviderVerification(incoming()) &&
+        incoming().providerId == existing().providerId &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() || (
+            isOwner(existing().providerId) &&
+            existing().status == 'needs_info' &&
+            incoming().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'idFrontUrl', 'idBackUrl', 'selfieVideoUrl', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(verificationId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /admin_settings (Admin & Active Approved Providers)
+    // ---------------------------------------------------------
+    match /admin_settings/{docId} {
+      allow get: if docId == 'platform' && (isAdmin() || isActiveProviderUser());
+      allow create: if docId == 'platform' && isAdmin() &&
+        isValidAdminSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if docId == 'platform' && isAdmin() &&
+        isValidAdminSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /reports
+    // ---------------------------------------------------------
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (isAdmin() || isOwner(existing().reporterId));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.reporterId == request.auth.uid);
+      allow create: if isValidId(reportId) && isVerifiedUser() &&
+        isValidReportRecord(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() || (
+            incoming().reporterId == request.auth.uid &&
+            incoming().status == 'open' &&
+            !('adminNote' in incoming())
+          )
+        );
+      allow update: if isValidId(reportId) && isAdmin() &&
+        isValidReportRecord(incoming()) &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // Canonical Collection: /audit_logs (Append-Only Admin Trail)
+    // ---------------------------------------------------------
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
   }
 }
