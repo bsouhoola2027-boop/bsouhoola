@@ -1,8 +1,14 @@
 package com.bsouhoola.app;
 
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
+import android.os.Build;
 import android.util.Log;
 import androidx.activity.result.ActivityResult;
+import java.security.MessageDigest;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -26,6 +32,7 @@ import com.google.android.gms.tasks.Task;
 @CapacitorPlugin(name = "NativeGoogleAuth")
 public class NativeGoogleAuthPlugin extends Plugin {
     private static final String TAG = "B.souHooLA_GoogleAuth";
+    private String lastClientIdSource = "none";
 
     private String resolveServerClientId(PluginCall call) {
         String fromJs = call != null ? call.getString("serverClientId") : null;
@@ -60,6 +67,7 @@ public class NativeGoogleAuthPlugin extends Plugin {
         }
 
         if (!fromGoogleServices.isEmpty()) {
+            lastClientIdSource = "default_web_client_id";
             if (fromJs != null && !fromJs.isEmpty() && !fromJs.equals(fromGoogleServices)) {
                 Log.w(TAG, "Web OAuth Client ID differs between google-services.json and JS config; using google-services.json value.");
             } else {
@@ -68,14 +76,54 @@ public class NativeGoogleAuthPlugin extends Plugin {
             return fromGoogleServices;
         }
         if (fromJs != null && !fromJs.isEmpty()) {
+            lastClientIdSource = "js_config";
             Log.w(TAG, "default_web_client_id not found; using JS serverClientId (ensure google-services.json is configured).");
             return fromJs;
         }
         if (!fromFallbackRes.isEmpty()) {
+            lastClientIdSource = "bsouhoola_web_client_id";
             Log.w(TAG, "Using bsouhoola_web_client_id fallback resource (ensure google-services.json is configured).");
             return fromFallbackRes;
         }
+        lastClientIdSource = "none";
         return "";
+    }
+
+    @SuppressWarnings("deprecation")
+    private String readSigningDigest(String algorithm) {
+        if (getContext() == null) {
+            return "";
+        }
+        try {
+            PackageManager pm = getContext().getPackageManager();
+            String pkg = getContext().getPackageName();
+            Signature[] signatures = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                SigningInfo signingInfo = info.signingInfo;
+                if (signingInfo != null) {
+                    signatures = signingInfo.hasMultipleSigners()
+                        ? signingInfo.getApkContentsSigners()
+                        : signingInfo.getSigningCertificateHistory();
+                }
+            } else {
+                PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+                signatures = info.signatures;
+            }
+            if (signatures == null || signatures.length == 0) {
+                return "";
+            }
+            MessageDigest md = MessageDigest.getInstance(algorithm);
+            byte[] digest = md.digest(signatures[0].toByteArray());
+            StringBuilder sb = new StringBuilder(digest.length * 3);
+            for (int i = 0; i < digest.length; i++) {
+                if (i > 0) sb.append(':');
+                sb.append(String.format(java.util.Locale.US, "%02X", digest[i]));
+            }
+            return sb.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private GoogleSignInClient buildClient(String serverClientId) {
@@ -104,7 +152,11 @@ public class NativeGoogleAuthPlugin extends Plugin {
         try {
             GoogleSignInClient signInClient = buildClient(serverClientId);
             // Clear any stale silent session so users can pick their desired Gmail account cleanly
-            signInClient.signOut().addOnCompleteListener(task -> {
+            signInClient.signOut().addOnCompleteListener(getActivity(), task -> {
+                if (getActivity() == null) {
+                    call.reject("Activity unavailable", "NATIVE_GOOGLE_INTERNAL");
+                    return;
+                }
                 try {
                     Intent signInIntent = signInClient.getSignInIntent();
                     startActivityForResult(call, signInIntent, "handleSignInResult");
@@ -165,6 +217,25 @@ public class NativeGoogleAuthPlugin extends Plugin {
         } catch (ApiException e) {
             int statusCode = e.getStatusCode();
             String errCode = "NATIVE_GOOGLE_" + statusCode;
+            if (statusCode == 10) {
+                String pkg = getContext() != null ? getContext().getPackageName() : "";
+                String sha1 = readSigningDigest("SHA-1");
+                String sha256 = readSigningDigest("SHA-256");
+                Log.e(
+                    TAG,
+                    "Google Sign-In DEVELOPER_ERROR (10) pkg=" + pkg +
+                        " src=" + lastClientIdSource +
+                        " sha1=" + sha1 +
+                        " sha256=" + sha256
+                );
+                StringBuilder details = new StringBuilder("Google Sign-In failed (" + errCode + ")");
+                if (!pkg.isEmpty()) details.append(" | PKG=").append(pkg);
+                details.append(" | SRC=").append(lastClientIdSource);
+                if (!sha1.isEmpty()) details.append(" | SHA1=").append(sha1);
+                if (!sha256.isEmpty()) details.append(" | SHA256=").append(sha256);
+                call.reject(details.toString(), errCode);
+                return;
+            }
             Log.e(TAG, "Google Sign-In failed with ApiException statusCode=" + statusCode);
             call.reject("Google Sign-In failed (" + errCode + ")", errCode);
         } catch (Exception e) {

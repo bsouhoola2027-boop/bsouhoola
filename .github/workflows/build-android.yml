@@ -228,6 +228,8 @@ jobs:
         working-directory: exports/android-app
         env:
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          PLAY_APP_SIGNING_SHA1: ${{ vars.PLAY_APP_SIGNING_SHA1 }}
+          PLAY_APP_SIGNING_SHA256: ${{ vars.PLAY_APP_SIGNING_SHA256 }}
           KEYSTORE_PATH: android/bsouhoola-release.jks
           KEY_PROPERTIES_PATH: android/key.properties
         run: |

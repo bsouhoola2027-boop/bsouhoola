@@ -123,6 +123,7 @@ try {
     def servicesJSON = file('google-services.json')
     if (servicesJSON.exists() && servicesJSON.length() > 10) {
         apply plugin: 'com.google.gms.google-services'
+        logger.lifecycle("B.souHooLA applied com.google.gms.google-services using android/app/google-services.json.")
     } else if (requestedReleaseTask) {
         logger.warn("google-services.json not found in android/app/. Native Google Sign-In and FCM require placing the verified Firebase console file at android/app/google-services.json.")
     } else {

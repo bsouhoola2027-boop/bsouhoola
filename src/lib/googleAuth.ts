@@ -325,9 +325,23 @@ export function formatGoogleAuthErrorAr(
 
   const mapped = messageByCode[code];
   const category = mapped?.category || categorizeErrorCode(code);
-  const message =
+  let message =
     mapped?.message ||
     `تعذّر إكمال تسجيل الدخول بحساب Google. أعد المحاولة أو استخدم رقم الهاتف. (الرمز: ${code})`;
+
+  if (code === 'NATIVE_GOOGLE_10') {
+    const rawMsg = error instanceof Error ? error.message : String(error || '');
+    const sha1Match = rawMsg.match(/SHA1=([0-9A-F:]{59})/i);
+    const sha256Match = rawMsg.match(/SHA256=([0-9A-F:]{95})/i);
+    const srcMatch = rawMsg.match(/SRC=([a-z0-9_]+)/i);
+    const extras: string[] = [];
+    if (srcMatch) extras.push(`المصدر: ${srcMatch[1]}`);
+    if (sha1Match) extras.push(`SHA-1: ${sha1Match[1].toUpperCase()}`);
+    if (sha256Match) extras.push(`SHA-256: ${sha256Match[1].toUpperCase()}`);
+    if (extras.length > 0) {
+      message = `${message} (${extras.join(' | ')})`;
+    }
+  }
 
   recordAuthDiagnostic({
     stage,
@@ -348,6 +362,16 @@ function validateFirebaseWebConfig(): void {
   if (missing.length > 0) {
     const err = new Error(`MISSING_CONFIG:${missing.join(',')}`) as Error & { code?: string };
     err.code = 'MISSING_CONFIG';
+    throw err;
+  }
+  const clientId = FIREBASE_CONFIG.oAuthClientId.trim();
+  const senderId = String(FIREBASE_CONFIG.messagingSenderId || '').trim();
+  if (
+    !clientId.endsWith('.apps.googleusercontent.com') ||
+    (senderId && !clientId.startsWith(`${senderId}-`))
+  ) {
+    const err = new Error('auth/invalid-oauth-client-id') as Error & { code?: string };
+    err.code = 'auth/invalid-oauth-client-id';
     throw err;
   }
 }
@@ -393,7 +417,8 @@ export async function signInWithGoogleUnified(
       });
     } catch (nativeErr) {
       const code = extractRawErrorCode(nativeErr);
-      const wrapped = new Error(code) as Error & { code?: string };
+      const rawMsg = nativeErr instanceof Error ? nativeErr.message : String(nativeErr || '');
+      const wrapped = new Error(rawMsg ? `${code} ${rawMsg}` : code) as Error & { code?: string };
       wrapped.code = code;
       throw wrapped;
     }

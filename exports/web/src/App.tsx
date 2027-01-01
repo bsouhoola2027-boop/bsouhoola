@@ -68,6 +68,16 @@ function AppInner() {
   const [adminCheckReady, setAdminCheckReady] = useState(false);
   const [externalAuthError, setExternalAuthError] = useState('');
   const bootstrappedAdminUidRef = useRef<string | null>(null);
+  const viewRef = useRef<'landing' | 'auth' | 'app'>(view);
+  const preferredRoleRef = useRef<UserRole>(preferredRole);
+
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  useEffect(() => {
+    preferredRoleRef.current = preferredRole;
+  }, [preferredRole]);
 
   const isBootstrappedAdmin =
     Boolean(fbUser?.email && fbUser.email.toLowerCase() === ADMIN_EMAIL && fbUser.emailVerified);
@@ -192,8 +202,27 @@ function AppInner() {
           setProfile(data);
           const hasValidPhone = Boolean(data.phone && data.phone.trim().length >= 8);
           if (!hasValidPhone && !isVerifiedAdmin) {
-            setPreferredRole(data.primaryRole === 'provider' ? 'provider' : 'client');
+            setPreferredRole(
+              data.primaryRole === 'provider'
+                ? 'provider'
+                : data.primaryRole === 'parts_shop'
+                  ? 'parts_shop'
+                  : 'client',
+            );
             setView('auth');
+            setLoadingProfile(false);
+            return;
+          }
+          const activeIntendedRole = preferredRoleRef.current;
+          const isRoleMismatchFromAuth =
+            viewRef.current === 'auth' &&
+            !isVerifiedAdmin &&
+            data.primaryRole !== 'admin' &&
+            activeIntendedRole !== 'admin' &&
+            data.primaryRole !== activeIntendedRole &&
+            !(activeIntendedRole === 'provider' && data.hasProviderAccount) &&
+            !(activeIntendedRole === 'parts_shop' && data.hasPartsShopAccount);
+          if (isRoleMismatchFromAuth) {
             setLoadingProfile(false);
             return;
           }
@@ -324,9 +353,11 @@ function AppInner() {
       profile &&
       !isVerifiedAdmin &&
       profile.primaryRole !== 'admin' &&
+      preferredRole !== 'admin' &&
       view === 'auth' &&
-      ((preferredRole === 'client' && profile.primaryRole === 'provider') ||
-        (preferredRole === 'provider' && profile.primaryRole === 'client')),
+      profile.primaryRole !== preferredRole &&
+      !(preferredRole === 'provider' && profile.hasProviderAccount) &&
+      !(preferredRole === 'parts_shop' && profile.hasPartsShopAccount),
     );
 
   if (isCrossRoleMismatch && profile) {

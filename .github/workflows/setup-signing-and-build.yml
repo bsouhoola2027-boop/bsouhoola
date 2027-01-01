@@ -89,24 +89,6 @@ jobs:
           npx cap sync android
           npx cap doctor
 
-      - name: Configure & validate Firebase google-services.json
-        working-directory: exports/android-app
-        env:
-          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
-            umask 077
-            if ! printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '[:space:]' | base64 -d > android/app/google-services.json 2>/dev/null; then
-              echo "::error::Failed to Base64-decode GOOGLE_SERVICES_JSON. Re-encode google-services.json and update the secret."
-              exit 1
-            fi
-            node scripts/validate-google-services.mjs
-            echo "FCM_STATUS=CONFIGURED" >> "$GITHUB_ENV"
-          else
-            echo "::warning::GOOGLE_SERVICES_JSON secret is not set; native FCM push plugin skipped until added."
-            echo "FCM_STATUS=MISSING_SECRET" >> "$GITHUB_ENV"
-          fi
-
       - name: Load existing JKS or securely generate new bsouhoola-release.jks (Phone-Only Compatible)
         working-directory: exports/android-app
         env:
@@ -224,10 +206,32 @@ jobs:
           fi
 
           echo "### Signing Certificate Fingerprints (Public)" >> "$GITHUB_STEP_SUMMARY"
-          keytool -list -v -keystore android/bsouhoola-release.jks -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" 2>/dev/null | grep -E "Alias name:|Entry type:|Valid from:|SHA1:|SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
+          keytool -J-Duser.language=en -J-Duser.country=US -list -v -keystore android/bsouhoola-release.jks -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" 2>/dev/null | grep -E "Alias name:|Entry type:|Valid from:|SHA1:|SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
 
           export STORE_PASSWORD KEY_ALIAS KEY_PASSWORD STORE_FILE_NAME="bsouhoola-release.jks"
           node scripts/write-key-properties.mjs
+
+      - name: Configure & validate Firebase google-services.json against Release Keystore SHA-1
+        working-directory: exports/android-app
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          PLAY_APP_SIGNING_SHA1: ${{ vars.PLAY_APP_SIGNING_SHA1 }}
+          PLAY_APP_SIGNING_SHA256: ${{ vars.PLAY_APP_SIGNING_SHA256 }}
+          KEYSTORE_PATH: android/bsouhoola-release.jks
+          KEY_PROPERTIES_PATH: android/key.properties
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            umask 077
+            if ! printf '%s' "$GOOGLE_SERVICES_JSON_B64" | tr -d '[:space:]' | base64 -d > android/app/google-services.json 2>/dev/null; then
+              echo "::error::Failed to Base64-decode GOOGLE_SERVICES_JSON. Re-encode google-services.json and update the secret."
+              exit 1
+            fi
+            node scripts/validate-google-services.mjs
+            echo "FCM_STATUS=CONFIGURED" >> "$GITHUB_ENV"
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON secret is not set; native FCM push plugin skipped until added and Google Sign-In SHA-1 verification cannot run."
+            echo "FCM_STATUS=MISSING_SECRET" >> "$GITHUB_ENV"
+          fi
 
       - name: Upload encrypted JKS backup (only when auto-save token was not used)
         id: upload_enc_key

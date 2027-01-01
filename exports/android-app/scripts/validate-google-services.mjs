@@ -196,8 +196,18 @@ if (fs.existsSync(stringsXmlPath)) {
 
 const oauthClients = Array.isArray(matchedClient.oauth_client) ? matchedClient.oauth_client : [];
 const androidOAuthClients = oauthClients.filter((o) => Number(o?.client_type) === 1);
+const mismatchedAndroidClients = androidOAuthClients.filter(
+  (o) =>
+    o?.android_info?.package_name &&
+    String(o.android_info.package_name).trim() !== expectedPackage,
+);
+const validAndroidOAuthClients = androidOAuthClients.filter(
+  (o) =>
+    !o?.android_info?.package_name ||
+    String(o.android_info.package_name).trim() === expectedPackage,
+);
 const webOAuthClients = oauthClients.filter((o) => Number(o?.client_type) === 3);
-const registeredSha1s = androidOAuthClients
+const registeredSha1s = validAndroidOAuthClients
   .map((o) => normalizeHex(o?.android_info?.certificate_hash, 40))
   .filter(Boolean);
 
@@ -209,7 +219,16 @@ const summaryLines = [
   `- **Package Name:** \`${expectedPackage}\``,
 ];
 
-if (androidOAuthClients.length === 0 || registeredSha1s.length === 0) {
+if (mismatchedAndroidClients.length > 0) {
+  const badPkgs = mismatchedAndroidClients
+    .map((o) => String(o?.android_info?.package_name || 'unknown'))
+    .join(', ');
+  issues.push(
+    `google-services.json contains Android OAuth client(s) with mismatched package_name (${badPkgs}); expected "${expectedPackage}".`,
+  );
+}
+
+if (validAndroidOAuthClients.length === 0 || registeredSha1s.length === 0) {
   issues.push(
     `google-services.json has NO Android OAuth client (client_type=1) with SHA-1 for "${expectedPackage}". ` +
       'Add your release SHA-1 and SHA-256 fingerprints in Firebase Console and re-download google-services.json (avoids NATIVE_GOOGLE_10).',
@@ -228,15 +247,29 @@ if (webOAuthClients.length === 0) {
       'Enable Google Sign-in Provider in Firebase Console -> Authentication -> Sign-in method and re-download google-services.json.',
   );
   summaryLines.push('- **Web OAuth Client (type 3):** `MISSING`');
-} else if (expectedWebClientId && !webOAuthClients.some((o) => o?.client_id === expectedWebClientId)) {
-  issues.push(
-    'google-services.json Web OAuth client (client_type=3) does not match firebase-applet-config.json oAuthClientId. ' +
-      'NativeGoogleAuthPlugin will prefer default_web_client_id from google-services.json, so verify both point to the same Firebase project.',
-  );
-  summaryLines.push('- **Web OAuth Client (type 3):** `MISMATCH with firebase-applet-config.json`');
 } else {
-  console.log('OAuth Web client (client_type=3): verified.');
-  summaryLines.push('- **Web OAuth Client (type 3):** `MATCHED`');
+  const badWebIds = webOAuthClients.filter((o) => {
+    const cid = String(o?.client_id || '').trim();
+    return (
+      !cid.endsWith('.apps.googleusercontent.com') ||
+      (expectedProjectNumber && !cid.startsWith(`${expectedProjectNumber}-`))
+    );
+  });
+  if (badWebIds.length > 0) {
+    issues.push(
+      `google-services.json Web OAuth client (client_type=3) does not match project number "${expectedProjectNumber}".`,
+    );
+  }
+  if (expectedWebClientId && !webOAuthClients.some((o) => o?.client_id === expectedWebClientId)) {
+    issues.push(
+      'google-services.json Web OAuth client (client_type=3) does not match firebase-applet-config.json oAuthClientId. ' +
+        'NativeGoogleAuthPlugin will prefer default_web_client_id from google-services.json, so verify both point to the same Firebase project.',
+    );
+    summaryLines.push('- **Web OAuth Client (type 3):** `MISMATCH with firebase-applet-config.json`');
+  } else {
+    console.log('OAuth Web client (client_type=3): verified.');
+    summaryLines.push('- **Web OAuth Client (type 3):** `MATCHED`');
+  }
 }
 
 if (expectedWebClientId && fallbackStringsClientId && expectedWebClientId !== fallbackStringsClientId) {
@@ -262,15 +295,49 @@ if (ksFp && ksFp.sha1) {
     summaryLines.push(`- **Release Keystore SHA-256:** \`${formatFp(ksFp.sha256)}\``);
   }
   if (matchedSha1) {
-    console.log('Keystore SHA-1 match in google-services.json: MATCHED.');
-    summaryLines.push('- **Keystore SHA-1 ↔ `google-services.json`:** `MATCHED`');
+    console.log('Direct APK / Upload Keystore SHA-1 match in google-services.json: MATCHED.');
+    summaryLines.push('- **Direct APK / Upload Key SHA-1 ↔ `google-services.json`:** `MATCHED`');
   } else {
     issues.push(
-      `Release keystore SHA-1 (${formatFp(ksFp.sha1)}) is NOT present in google-services.json! ` +
+      `Release/Upload keystore SHA-1 (${formatFp(ksFp.sha1)}) is NOT present in google-services.json! ` +
         'Add BOTH SHA-1 and SHA-256 above to Firebase Console -> Project settings -> Android app (com.bsouhoola.app), ' +
         're-download google-services.json, and update the GOOGLE_SERVICES_JSON GitHub secret.',
     );
-    summaryLines.push('- **Keystore SHA-1 ↔ `google-services.json`:** `MISMATCH — Google Sign-In will fail with error 10`');
+    summaryLines.push('- **Direct APK / Upload Key SHA-1 ↔ `google-services.json`:** `MISMATCH — Google Sign-In will fail with error 10`');
+  }
+} else {
+  summaryLines.push('- **Direct APK / Upload Key SHA-1 ↔ `google-services.json`:** `NOT CHECKED (keystore unavailable)`');
+}
+
+// Separate check for Google Play App Signing SHA-1 (distinct from the upload/direct-APK key)
+const rawPlaySha1 = String(process.env.PLAY_APP_SIGNING_SHA1 || '').trim();
+if (rawPlaySha1) {
+  const playSha1 = normalizeHex(rawPlaySha1, 40);
+  if (!playSha1) {
+    issues.push('PLAY_APP_SIGNING_SHA1 is set but is not a valid 40-hex-character SHA-1 fingerprint.');
+    summaryLines.push('- **Google Play App Signing SHA-1 ↔ `google-services.json`:** `INVALID FORMAT`');
+  } else if (registeredSha1s.includes(playSha1)) {
+    console.log(`Google Play App Signing SHA-1 (${formatFp(playSha1)}): MATCHED in google-services.json.`);
+    summaryLines.push(`- **Google Play App Signing SHA-1 (\`${formatFp(playSha1)}\`) ↔ \`google-services.json\`:** \`MATCHED\``);
+  } else {
+    issues.push(
+      `Google Play App Signing SHA-1 (${formatFp(playSha1)}) is NOT present in google-services.json! ` +
+        'Add Google Play App Signing SHA-1 (from Play Console -> App Integrity) to Firebase Console alongside your upload key SHA-1 and re-download google-services.json.',
+    );
+    summaryLines.push(`- **Google Play App Signing SHA-1 (\`${formatFp(playSha1)}\`) ↔ \`google-services.json\`:** \`MISMATCH — Play installs will fail with error 10\``);
+  }
+} else {
+  summaryLines.push('- **Google Play App Signing SHA-1 ↔ `google-services.json`:** `PENDING (set GitHub Variable PLAY_APP_SIGNING_SHA1 from Play Console -> App Integrity to verify separately)`');
+}
+
+const rawPlaySha256 = String(process.env.PLAY_APP_SIGNING_SHA256 || '').trim();
+if (rawPlaySha256) {
+  const playSha256 = normalizeHex(rawPlaySha256, 64);
+  if (!playSha256) {
+    issues.push('PLAY_APP_SIGNING_SHA256 is set but is not a valid 64-hex-character SHA-256 fingerprint.');
+  } else {
+    console.log(`Google Play App Signing SHA-256 (add in Firebase Console): ${formatFp(playSha256)}`);
+    summaryLines.push(`- **Google Play App Signing SHA-256 (for Firebase Console):** \`${formatFp(playSha256)}\``);
   }
 }
 
