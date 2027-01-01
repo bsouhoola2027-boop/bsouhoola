@@ -28,33 +28,52 @@ public class NativeGoogleAuthPlugin extends Plugin {
     private static final String TAG = "B.souHooLA_GoogleAuth";
 
     private String resolveServerClientId(PluginCall call) {
-        if (call != null) {
-            String fromJs = call.getString("serverClientId");
-            if (fromJs != null && !fromJs.trim().isEmpty()) {
-                return fromJs.trim();
-            }
+        String fromJs = call != null ? call.getString("serverClientId") : null;
+        if (fromJs != null) {
+            fromJs = fromJs.trim();
         }
+        String fromGoogleServices = "";
+        String fromFallbackRes = "";
+
         if (getContext() != null) {
-            // Prefer google-services.json auto-generated resource when present
+            String pkg = getContext().getPackageName();
+            // 1) Prefer google-services.json auto-generated Web OAuth client ID when present
             int gsResId = getContext()
                 .getResources()
-                .getIdentifier("default_web_client_id", "string", getContext().getPackageName());
+                .getIdentifier("default_web_client_id", "string", pkg);
             if (gsResId != 0) {
                 String val = getContext().getString(gsResId);
                 if (val != null && !val.trim().isEmpty()) {
-                    return val.trim();
+                    fromGoogleServices = val.trim();
                 }
             }
-            // Fallback resource (distinct name so it never collides with google-services plugin)
+            // 2) Fallback resource (distinct name so it never collides with google-services plugin)
             int fallbackResId = getContext()
                 .getResources()
-                .getIdentifier("bsouhoola_web_client_id", "string", getContext().getPackageName());
+                .getIdentifier("bsouhoola_web_client_id", "string", pkg);
             if (fallbackResId != 0) {
                 String val = getContext().getString(fallbackResId);
                 if (val != null && !val.trim().isEmpty()) {
-                    return val.trim();
+                    fromFallbackRes = val.trim();
                 }
             }
+        }
+
+        if (!fromGoogleServices.isEmpty()) {
+            if (fromJs != null && !fromJs.isEmpty() && !fromJs.equals(fromGoogleServices)) {
+                Log.w(TAG, "Web OAuth Client ID differs between google-services.json and JS config; using google-services.json value.");
+            } else {
+                Log.i(TAG, "Resolved Web OAuth Client ID from google-services.json (default_web_client_id).");
+            }
+            return fromGoogleServices;
+        }
+        if (fromJs != null && !fromJs.isEmpty()) {
+            Log.w(TAG, "default_web_client_id not found; using JS serverClientId (ensure google-services.json is configured).");
+            return fromJs;
+        }
+        if (!fromFallbackRes.isEmpty()) {
+            Log.w(TAG, "Using bsouhoola_web_client_id fallback resource (ensure google-services.json is configured).");
+            return fromFallbackRes;
         }
         return "";
     }

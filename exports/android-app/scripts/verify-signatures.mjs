@@ -5,23 +5,24 @@ import path from 'node:path';
 /**
  * Strictly verify that B.souHooLA's Release APK and Release AAB are:
  *  1) Properly signed (apksigner verify + jarsigner -verify "jar verified")
- *  2) Signed with the EXACT same SHA-256 certificate as the single configured keystore
+ *  2) Signed with the EXACT same certificate (SHA-256, and SHA-1 when present)
+ *     across APK, AAB, and the single configured keystore
  *
- * Uses strict regex extraction (64 lowercase hex chars) to avoid awk/tab/CRLF parsing bugs.
+ * Uses strict regex extraction (40 hex SHA-1 / 64 hex SHA-256) to avoid parsing bugs.
  * Never prints any password or private key material.
  */
 
-function normalizeHex(raw) {
+function normalizeHex(raw, expectedLen) {
   const hex = String(raw || '').replace(/[^0-9a-fA-F]/g, '').toLowerCase();
-  return hex.length === 64 ? hex : '';
+  return hex.length === expectedLen ? hex : '';
 }
 
-function extractSha256(output, patterns) {
+function extractDigest(output, patterns, expectedLen) {
   const clean = String(output || '').replace(/\r/g, '');
   for (const regex of patterns) {
     const match = clean.match(regex);
     if (match && match[1]) {
-      const hex = normalizeHex(match[1]);
+      const hex = normalizeHex(match[1], expectedLen);
       if (hex) return hex;
     }
   }
@@ -66,6 +67,15 @@ function readKeyProperties(propFilePath) {
   return result;
 }
 
+const SHA256_KEYTOOL_PATTERNS = [
+  /^[ \t]*SHA-?256:[ \t]*([0-9a-fA-F: \t]{64,120})/im,
+  /Certificate\s+fingerprints:[\s\S]*?SHA-?256:[ \t]*([0-9a-fA-F: \t]{64,120})/i,
+];
+const SHA1_KEYTOOL_PATTERNS = [
+  /^[ \t]*SHA-?1:[ \t]*([0-9a-fA-F: \t]{40,80})/im,
+  /Certificate\s+fingerprints:[\s\S]*?SHA-?1:[ \t]*([0-9a-fA-F: \t]{40,80})/i,
+];
+
 const cwd = process.cwd();
 const keyPropsPath = path.resolve(cwd, process.env.KEY_PROPERTIES_PATH || 'android/key.properties');
 const keyProps = readKeyProperties(keyPropsPath);
@@ -91,7 +101,7 @@ if (!apksignerPath || !fs.existsSync(apksignerPath)) {
   process.exit(1);
 }
 
-// 1) Verify APK signature and extract SHA-256 certificate fingerprint
+// 1) Verify APK signature and extract SHA-256 & SHA-1 certificate fingerprints
 let apkVerifyOut = '';
 try {
   apkVerifyOut = execFileSync(apksignerPath, ['verify', '--print-certs', apkPath], {
@@ -104,10 +114,22 @@ try {
   process.exit(1);
 }
 
-const apkFp = extractSha256(apkVerifyOut, [
-  /Signer\s+#1\s+certificate\s+SHA-256\s+digest:[ \t]*([0-9a-fA-F: \t]{64,120})/i,
-  /SHA-256\s+digest:[ \t]*([0-9a-fA-F: \t]{64,120})/i,
-]);
+const apkFp = extractDigest(
+  apkVerifyOut,
+  [
+    /Signer\s+#1\s+certificate\s+SHA-256\s+digest:[ \t]*([0-9a-fA-F: \t]{64,120})/i,
+    /SHA-256\s+digest:[ \t]*([0-9a-fA-F: \t]{64,120})/i,
+  ],
+  64,
+);
+const apkSha1 = extractDigest(
+  apkVerifyOut,
+  [
+    /Signer\s+#1\s+certificate\s+SHA-1\s+digest:[ \t]*([0-9a-fA-F: \t]{40,80})/i,
+    /SHA-1\s+digest:[ \t]*([0-9a-fA-F: \t]{40,80})/i,
+  ],
+  40,
+);
 
 // 2) Verify AAB JAR signature
 let jarsignerOut = '';
@@ -127,13 +149,13 @@ if (!/jar\s+verified/i.test(jarsignerOut)) {
   process.exit(1);
 }
 
-// 3) Extract AAB SHA-256 certificate fingerprint (force English locale for keytool labels)
+// 3) Extract AAB SHA-256 & SHA-1 certificate fingerprints
 let aabCertOut = '';
 try {
   aabCertOut = execFileSync(
     'keytool',
     ['-J-Duser.language=en', '-J-Duser.country=US', '-printcert', '-jarfile', aabPath],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
   );
 } catch (err) {
   console.error('::error::keytool -printcert failed on release AAB.');
@@ -141,13 +163,12 @@ try {
   process.exit(1);
 }
 
-const aabFp = extractSha256(aabCertOut, [
-  /^[ \t]*SHA-?256:[ \t]*([0-9a-fA-F: \t]{64,120})/im,
-  /Certificate\s+fingerprints:[\s\S]*?SHA-?256:[ \t]*([0-9a-fA-F: \t]{64,120})/i,
-]);
+const aabFp = extractDigest(aabCertOut, SHA256_KEYTOOL_PATTERNS, 64);
+const aabSha1 = extractDigest(aabCertOut, SHA1_KEYTOOL_PATTERNS, 40);
 
-// 4) Optionally compare against the exact keystore alias SHA-256 fingerprint
+// 4) Optionally compare against the exact keystore alias SHA-256 & SHA-1 fingerprints
 let keystoreFp = '';
+let keystoreSha1 = '';
 if (storePassword && keyAlias && fs.existsSync(keystorePath)) {
   try {
     const ksOut = execFileSync(
@@ -168,12 +189,10 @@ if (storePassword && keyAlias && fs.existsSync(keystorePath)) {
         encoding: 'utf8',
         env: { ...process.env, STORE_PASSWORD: storePassword },
         stdio: ['ignore', 'pipe', 'pipe'],
-      }
+      },
     );
-    keystoreFp = extractSha256(ksOut, [
-      /^[ \t]*SHA-?256:[ \t]*([0-9a-fA-F: \t]{64,120})/im,
-      /Certificate\s+fingerprints:[\s\S]*?SHA-?256:[ \t]*([0-9a-fA-F: \t]{64,120})/i,
-    ]);
+    keystoreFp = extractDigest(ksOut, SHA256_KEYTOOL_PATTERNS, 64);
+    keystoreSha1 = extractDigest(ksOut, SHA1_KEYTOOL_PATTERNS, 40);
   } catch {
     console.error('::error::Could not read certificate fingerprint from keystore for verification.');
     process.exit(1);
@@ -182,9 +201,10 @@ if (storePassword && keyAlias && fs.existsSync(keystorePath)) {
 
 console.log(`APK SHA-256:      ${formatFp(apkFp)}`);
 console.log(`AAB SHA-256:      ${formatFp(aabFp)}`);
-if (keystoreFp) {
-  console.log(`Keystore SHA-256: ${formatFp(keystoreFp)}`);
-}
+if (keystoreFp) console.log(`Keystore SHA-256: ${formatFp(keystoreFp)}`);
+if (apkSha1) console.log(`APK SHA-1:        ${formatFp(apkSha1)}`);
+if (aabSha1) console.log(`AAB SHA-1:        ${formatFp(aabSha1)}`);
+if (keystoreSha1) console.log(`Keystore SHA-1:   ${formatFp(keystoreSha1)}`);
 
 if (!apkFp) {
   console.error('::error::Could not extract a valid 64-hex SHA-256 fingerprint from APK.');
@@ -202,12 +222,25 @@ if (keystoreFp && apkFp !== keystoreFp) {
   console.error('::error::APK/AAB certificate SHA-256 fingerprint does not match the configured keystore alias.');
   process.exit(1);
 }
+if (apkSha1 && aabSha1 && apkSha1 !== aabSha1) {
+  console.error('::error::APK and AAB signing certificate SHA-1 fingerprints do not match.');
+  process.exit(1);
+}
+if (keystoreSha1 && apkSha1 && apkSha1 !== keystoreSha1) {
+  console.error('::error::APK/AAB certificate SHA-1 fingerprint does not match the configured keystore alias.');
+  process.exit(1);
+}
 
-console.log('SUCCESS: APK, AAB, and Keystore SHA-256 signing certificate fingerprints match exactly.');
+console.log('SUCCESS: APK, AAB, and Keystore signing certificate fingerprints match exactly.');
 if (process.env.GITHUB_STEP_SUMMARY) {
-  fs.appendFileSync(
-    process.env.GITHUB_STEP_SUMMARY,
-    `- **Verified Signer SHA-256 (Matched across Keystore, APK & AAB):** \`${formatFp(apkFp)}\`\n`,
-    'utf8'
-  );
+  const lines = [
+    `- **Verified Signer SHA-256 (Matched across Keystore, APK & AAB):** \`${formatFp(apkFp)}\``,
+  ];
+  const finalSha1 = keystoreSha1 || apkSha1 || aabSha1;
+  if (finalSha1) {
+    lines.push(
+      `- **Verified Signer SHA-1 (add to Firebase Console Android App \`com.bsouhoola.app\`):** \`${formatFp(finalSha1)}\``,
+    );
+  }
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`, 'utf8');
 }

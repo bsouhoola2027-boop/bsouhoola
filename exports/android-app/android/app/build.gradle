@@ -61,6 +61,7 @@ android {
                 keyPassword keystoreProperties.getProperty('keyPassword')
                 enableV1Signing true
                 enableV2Signing true
+                enableV3Signing true
                 logger.lifecycle("B.souHooLA Release signing unified for APK & AAB using keystore '${sf}' (alias: '${ka}').")
             }
         }
@@ -77,6 +78,12 @@ android {
         }
         debug {
             debuggable true
+            def useDefaultDebugKeystore = project.findProperty('useDefaultDebugKeystore')?.toString()?.toBoolean() ?: false
+            if (hasReleaseKeystore && !useDefaultDebugKeystore) {
+                // Keep Debug and Release on the exact same certificate so Google Sign-In SHA-1/SHA-256 always match
+                signingConfig signingConfigs.release
+                logger.lifecycle("B.souHooLA Debug build unified with release keystore (pass -PuseDefaultDebugKeystore=true to use Android debug.keystore).")
+            }
         }
     }
 
@@ -116,9 +123,11 @@ try {
     def servicesJSON = file('google-services.json')
     if (servicesJSON.exists() && servicesJSON.length() > 10) {
         apply plugin: 'com.google.gms.google-services'
+    } else if (requestedReleaseTask) {
+        logger.warn("google-services.json not found in android/app/. Native Google Sign-In and FCM require placing the verified Firebase console file at android/app/google-services.json.")
     } else {
         logger.info("google-services.json not found; FCM push plugin skipped until added.")
     }
 } catch (Exception e) {
-    logger.info("google-services.json not found; FCM push plugin skipped until added.")
+    logger.warn("google-services.json could not be processed: ${e.message}")
 }
