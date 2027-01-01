@@ -63,6 +63,7 @@ export interface UserProfile {
   displayName: string;
   phone: string;
   email?: string;
+  photoUrl?: string;
   primaryRole: UserRole;
   hasProviderAccount: boolean;
   hasPartsShopAccount: boolean;

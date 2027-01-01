@@ -16,6 +16,7 @@ import {
   ClipboardList,
   Headphones,
   Home,
+  ImagePlus,
   Loader2,
   LogOut,
   MapPin,
@@ -29,6 +30,7 @@ import {
   SquarePen,
   Star,
   Store,
+  Trash2,
   User as UserIcon,
   Video,
   Wrench,
@@ -43,6 +45,8 @@ import {
   createTicket,
   DEFAULT_SERVICES_SEED,
   submitOrderReview,
+  updateUserPhotoUrl,
+  uploadUserAvatar,
   validateVideoDuration,
 } from '../lib/db';
 import { db, formatFirestoreErrorAr, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -285,6 +289,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [pendingInputMode, setPendingInputMode] = useState<'text' | 'audio' | 'video' | 'photo' | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarFeedback, setAvatarFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+  const avatarCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const avatarGalleryInputRef = useRef<HTMLInputElement | null>(null);
   const [nearbyModalService, setNearbyModalService] = useState<ServiceCategory | null>(null);
   const [unavailableService, setUnavailableService] = useState<ServiceCategory | null>(null);
 
@@ -334,10 +343,58 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [filterSvc, setFilterSvc] = useState('');
 
   useEffect(() => {
+    setAvatarFailed(false);
+  }, [userPhotoUrl]);
+
+  useEffect(() => {
     if (services.length > 0 && !services.some((s) => s.id === serviceId)) {
       setServiceId(services[0].id);
     }
   }, [services, serviceId]);
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarFeedback(null);
+    setAvatarBusy(true);
+    try {
+      const downloadUrl = await uploadUserAvatar(profile.uid, file);
+      await updateUserPhotoUrl(profile.uid, downloadUrl, profile.photoUrl);
+      setAvatarFailed(false);
+      setAvatarMenuOpen(false);
+      setAvatarFeedback({ type: 'success', text: 'تم تحديث الصورة الشخصية بنجاح.' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const isCustomAr =
+        msg.includes('يرجى اختيار') ||
+        msg.includes('حجم الصورة') ||
+        msg.includes('تعذّر قراءة') ||
+        msg.includes('تعذّر تجهيز') ||
+        msg.includes('تعذّر ضغط');
+      setAvatarFeedback({
+        type: 'error',
+        text: isCustomAr ? msg : formatFirestoreErrorAr(err),
+      });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleDeleteAvatar = async () => {
+    setAvatarFeedback(null);
+    setAvatarBusy(true);
+    try {
+      await updateUserPhotoUrl(profile.uid, '', profile.photoUrl);
+      setAvatarFailed(false);
+      setAvatarMenuOpen(false);
+      setAvatarFeedback({ type: 'success', text: 'تم حذف الصورة الشخصية.' });
+    } catch (err) {
+      setAvatarFeedback({ type: 'error', text: formatFirestoreErrorAr(err) });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   // Live Orders Subscription
   useEffect(() => {
@@ -1717,41 +1774,85 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       {/* ================= ACCOUNT TAB (حسابي) ================= */}
       {activeTab === 'account' && (
         <div className="px-3 sm:px-2 pt-3 max-w-2xl mx-auto space-y-4">
-          <div className="bg-white border border-[#CDE3FF] rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-full border-2 border-[#7CC0FF] overflow-hidden bg-gradient-to-br from-[#0A7AF0] to-[#0B8F20] flex items-center justify-center shrink-0">
-                {userPhotoUrl && !avatarFailed ? (
-                  <img
-                    src={userPhotoUrl}
-                    alt={profile.displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span className="font-display font-extrabold text-white text-2xl">
-                    {userInitial}
-                  </span>
-                )}
-              </div>
-              <div>
-                <h2 className="font-display font-extrabold text-xl text-[#073486]">
-                  {profile.displayName}
-                </h2>
-                <p className="text-xs font-bold text-[#0B8F20] mt-0.5">
-                  كود المستخدم: <span className="font-mono-tabular">{profile.userCode}</span>
-                </p>
-                <p className="text-xs text-[#4B6488] mt-0.5 flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5 text-[#0060DF]" />
-                  <span dir="ltr" className="font-mono-tabular font-bold">
-                    {toLocalEgyptianDisplay(profile.phone)}
-                  </span>
-                </p>
-                <p className="text-xs text-[#4B6488] mt-0.5 flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-[#0060DF]" />
-                  {coords ? 'الموقع الجغرافي (GPS) مفعّل' : 'يتم تحديد الموقع تلقائياً عبر GPS'}
-                </p>
+          <div className="bg-white border border-[#CDE3FF] rounded-3xl p-5 sm:p-6 shadow-sm space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="relative shrink-0">
+                  <div className="w-16 h-16 rounded-full border-2 border-[#7CC0FF] overflow-hidden bg-gradient-to-br from-[#0A7AF0] to-[#0B8F20] flex items-center justify-center">
+                    {userPhotoUrl && !avatarFailed ? (
+                      <img
+                        src={userPhotoUrl}
+                        alt={profile.displayName}
+                        referrerPolicy="no-referrer"
+                        onError={() => setAvatarFailed(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-display font-extrabold text-white text-2xl">
+                        {userInitial}
+                      </span>
+                    )}
+                    {avatarBusy && (
+                      <div className="absolute inset-0 rounded-full bg-[#07204D]/55 flex items-center justify-center">
+                        <Loader2 className="w-5 h-5 text-white animate-spin" />
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={avatarBusy}
+                    data-testid="edit-client-avatar-btn"
+                    onClick={() => {
+                      setAvatarFeedback(null);
+                      setAvatarMenuOpen(true);
+                    }}
+                    aria-label="تعديل الصورة الشخصية"
+                    className="absolute bottom-0 left-0 w-7 h-7 rounded-full bg-[#0066E8] text-white border-2 border-white flex items-center justify-center shadow-md hover:brightness-110 active:scale-95 transition cursor-pointer disabled:opacity-60"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div>
+                  <h2 className="font-display font-extrabold text-xl text-[#073486]">
+                    {profile.displayName}
+                  </h2>
+                  <p className="text-xs font-bold text-[#0B8F20] mt-0.5">
+                    كود المستخدم: <span className="font-mono-tabular">{profile.userCode}</span>
+                  </p>
+                  <p className="text-xs text-[#4B6488] mt-0.5 flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-[#0060DF]" />
+                    <span dir="ltr" className="font-mono-tabular font-bold">
+                      {toLocalEgyptianDisplay(profile.phone)}
+                    </span>
+                  </p>
+                  <p className="text-xs text-[#4B6488] mt-0.5 flex items-center gap-1">
+                    <MapPin className="w-3 h-3 text-[#0060DF]" />
+                    {coords ? 'الموقع الجغرافي (GPS) مفعّل' : 'يتم تحديد الموقع تلقائياً عبر GPS'}
+                  </p>
+                </div>
               </div>
             </div>
+
+            {avatarFeedback && (
+              <div
+                role="status"
+                className={`rounded-2xl px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 ${
+                  avatarFeedback.type === 'success'
+                    ? 'bg-[#ECFDF3] border border-[#A6E3B9] text-[#11642B]'
+                    : 'bg-[#FFF1F2] border border-[#F4B4BB] text-[#9F1239]'
+                }`}
+              >
+                <span>{avatarFeedback.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setAvatarFeedback(null)}
+                  className="cursor-pointer shrink-0"
+                  aria-label="إغلاق الرسالة"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2064,6 +2165,119 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden Client Profile Photo Inputs (triggered only after permission prompt) */}
+      <input
+        ref={avatarCameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="user"
+        className="hidden"
+        onChange={(e) => void handleAvatarFileChange(e)}
+      />
+      <input
+        ref={avatarGalleryInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => void handleAvatarFileChange(e)}
+      />
+
+      {/* Profile Photo Action Sheet Modal */}
+      {avatarMenuOpen && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-50 bg-[#07204D]/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => !avatarBusy && setAvatarMenuOpen(false)}
+        >
+          <div
+            data-testid="client-avatar-modal"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-sm bg-white border-2 border-[#7FB9FF] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-extrabold text-base text-[#073486]">
+                الصورة الشخصية
+              </h3>
+              <button
+                type="button"
+                disabled={avatarBusy}
+                onClick={() => setAvatarMenuOpen(false)}
+                aria-label="إغلاق"
+                className="p-1 text-[#5C7AA3] hover:text-[#073486] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {avatarFeedback?.type === 'error' && (
+              <div className="rounded-2xl px-3 py-2 bg-[#FFF1F2] border border-[#F4B4BB] text-[#9F1239] text-xs font-bold">
+                {avatarFeedback.text}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={avatarBusy}
+              data-testid="avatar-action-camera"
+              onClick={() => {
+                setAvatarMenuOpen(false);
+                setPermissionPrompt({
+                  kind: 'camera',
+                  action: () => avatarCameraInputRef.current?.click(),
+                });
+              }}
+              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#F4F9FF] border border-[#96C8FF] hover:bg-[#EAF3FF] text-[#073486] text-sm font-bold flex items-center gap-3 cursor-pointer disabled:opacity-60"
+            >
+              <Camera className="w-5 h-5 text-[#0060DF] shrink-0" />
+              تصوير صورة جديدة بالكاميرا
+            </button>
+
+            <button
+              type="button"
+              disabled={avatarBusy}
+              data-testid="avatar-action-gallery"
+              onClick={() => {
+                setAvatarMenuOpen(false);
+                setPermissionPrompt({
+                  kind: 'files',
+                  action: () => avatarGalleryInputRef.current?.click(),
+                });
+              }}
+              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#F4F9FF] border border-[#96C8FF] hover:bg-[#EAF3FF] text-[#073486] text-sm font-bold flex items-center gap-3 cursor-pointer disabled:opacity-60"
+            >
+              <ImagePlus className="w-5 h-5 text-[#0060DF] shrink-0" />
+              اختيار صورة من معرض الصور
+            </button>
+
+            {userPhotoUrl && (
+              <button
+                type="button"
+                disabled={avatarBusy}
+                data-testid="avatar-action-delete"
+                onClick={() => void handleDeleteAvatar()}
+                className="w-full min-h-[48px] px-4 rounded-2xl bg-[#FFF1F2] border border-[#F4B4BB] hover:bg-[#FFE4E6] text-[#9F1239] text-sm font-bold flex items-center gap-3 cursor-pointer disabled:opacity-60"
+              >
+                {avatarBusy ? (
+                  <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                ) : (
+                  <Trash2 className="w-5 h-5 shrink-0" />
+                )}
+                حذف الصورة الحالية
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => setAvatarMenuOpen(false)}
+              className="w-full min-h-[44px] rounded-full bg-[#EAF3FF] text-[#073486] text-sm font-bold cursor-pointer disabled:opacity-60"
+            >
+              إلغاء
+            </button>
           </div>
         </div>
       )}

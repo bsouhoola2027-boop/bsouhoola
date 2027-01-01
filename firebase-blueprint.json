@@ -91,6 +91,7 @@
         "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
         "phone": { "type": "string", "maxLength": 30 },
         "email": { "type": "string", "maxLength": 160 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
         "primaryRole": { "type": "string", "enum": ["client", "provider", "parts_shop", "admin"] },
         "hasProviderAccount": { "type": "boolean" },
         "hasPartsShopAccount": { "type": "boolean" },

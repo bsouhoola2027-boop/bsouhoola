@@ -12,6 +12,15 @@ service firebase.storage {
         request.auth.token.email_verified == true;
     }
 
+    // User profile avatars (compressed image <= 2 MB, signed-in read, owner/admin write & delete)
+    match /users/{uid}/avatar/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && (request.auth.uid == uid || isAdmin()) &&
+        request.resource.contentType.matches('image/.*') &&
+        request.resource.size <= 2 * 1024 * 1024;
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+    }
+
     // Order attachments: images (<= 10 MB), audio (<= 15 MB), single 5-10s video (<= 40 MB)
     match /orders/{clientId}/{orderId}/{fileName} {
       allow read: if isSignedIn();

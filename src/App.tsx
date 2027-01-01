@@ -562,7 +562,11 @@ function AppInner() {
             profile={profile}
             services={services}
             activeTab={clientTab}
-            userPhotoUrl={fbUser?.photoURL || null}
+            userPhotoUrl={
+              Object.prototype.hasOwnProperty.call(profile, 'photoUrl')
+                ? (profile.photoUrl || null)
+                : (fbUser?.photoURL || null)
+            }
             unreadCount={unreadCount}
             onOpenNotifications={() => setShowNotifs(true)}
             onSignOut={handleSignOut}

@@ -16,7 +16,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   ADMIN_EMAIL,
   ADMIN_PHONE,
@@ -219,6 +219,7 @@ export interface CompleteRegistrationInput {
   displayName: string;
   phone: string;
   email?: string;
+  photoUrl?: string;
   primaryRole: UserRole;
   governorate: string;
   city: string;
@@ -410,6 +411,9 @@ export async function completeUserRegistration(input: CompleteRegistrationInput)
         input.district,
         input.displayName,
       );
+      if (input.photoUrl !== undefined) {
+        await updateUserPhotoUrl(user.uid, input.photoUrl, existingData.photoUrl);
+      }
       const updated = await getDoc(existingRef);
       return updated.data() as UserProfile;
     }
@@ -463,6 +467,9 @@ export async function completeUserRegistration(input: CompleteRegistrationInput)
   };
   if (cleanEmail) {
     userData.email = cleanEmail;
+  }
+  if (input.photoUrl !== undefined) {
+    userData.photoUrl = input.photoUrl.trim().slice(0, 600);
   }
 
   const codeIndexData: Record<string, unknown> = {
@@ -1981,4 +1988,113 @@ export async function fetchMyAcceptedOrderIds(
   }
 }
 
+// ------------------------------------------------------------------
+// Client Profile Photo Compression, Upload & Deletion
+// ------------------------------------------------------------------
+const AVATAR_MAX_RAW_BYTES = 15 * 1024 * 1024;
+const AVATAR_MAX_COMPRESSED_BYTES = 2 * 1024 * 1024;
+const AVATAR_TARGET_SIZE = 512;
+const AVATAR_JPEG_QUALITY = 0.78;
+
+function extractUserAvatarStoragePath(url: string | null | undefined, uid: string): string | null {
+  if (!url) return null;
+  const marker = '/o/';
+  const idx = url.indexOf(marker);
+  if (idx === -1) return null;
+  const rawPath = url.slice(idx + marker.length).split('?')[0];
+  try {
+    const decoded = decodeURIComponent(rawPath);
+    return decoded.startsWith(`users/${uid}/avatar/`) ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function compressAvatarImage(file: File): Promise<Blob> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('يرجى اختيار ملف صورة صالح (JPG أو PNG أو WebP).');
+  }
+  if (file.size > AVATAR_MAX_RAW_BYTES) {
+    throw new Error('حجم الصورة كبير جداً. الحد الأقصى قبل الضغط هو 15 ميجابايت.');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('تعذّر قراءة ملف الصورة. يرجى اختيار صورة أخرى.'));
+      el.src = objectUrl;
+    });
+
+    const minSide = Math.max(1, Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height));
+    const targetSize = Math.min(AVATAR_TARGET_SIZE, minSide);
+    const sx = Math.max(0, Math.floor(((img.naturalWidth || img.width) - minSide) / 2));
+    const sy = Math.max(0, Math.floor(((img.naturalHeight || img.height) - minSide) / 2));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetSize;
+    canvas.height = targetSize;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('تعذّر تجهيز الصورة للرفع. يرجى المحاولة مرة أخرى.');
+    }
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, targetSize, targetSize);
+    ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, targetSize, targetSize);
+
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, 'image/jpeg', AVATAR_JPEG_QUALITY);
+    });
+    if (!blob) {
+      throw new Error('تعذّر ضغط الصورة. يرجى المحاولة مرة أخرى.');
+    }
+    if (blob.size > AVATAR_MAX_COMPRESSED_BYTES) {
+      throw new Error('حجم الصورة بعد الضغط لا يزال كبيراً. يرجى اختيار صورة أخرى.');
+    }
+    return blob;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function uploadUserAvatar(uid: string, file: File): Promise<string> {
+  const compressed = await compressAvatarImage(file);
+  const path = `users/${uid}/avatar/profile_${Date.now()}.jpg`;
+  const storageRef = ref(storage, path);
+  await uploadBytes(storageRef, compressed, {
+    contentType: 'image/jpeg',
+    cacheControl: 'public, max-age=31536000',
+  });
+  return getDownloadURL(storageRef);
+}
+
+export async function updateUserPhotoUrl(
+  uid: string,
+  photoUrl: string,
+  previousPhotoUrl?: string | null,
+): Promise<void> {
+  const cleanUrl = photoUrl.trim().slice(0, 600);
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      photoUrl: cleanUrl,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+
+  const oldPath = extractUserAvatarStoragePath(previousPhotoUrl, uid);
+  const newPath = extractUserAvatarStoragePath(cleanUrl, uid);
+  if (oldPath && oldPath !== newPath) {
+    try {
+      await deleteObject(ref(storage, oldPath));
+    } catch (cleanupErr) {
+      console.warn('Old avatar cleanup skipped:', cleanupErr);
+    }
+  }
+}
+
 export type { ProviderFee, SupportTicket };
+

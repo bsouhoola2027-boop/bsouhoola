@@ -11,14 +11,17 @@ import {
 } from 'firebase/auth';
 import {
   ArrowLeft,
+  Camera,
   ChevronLeft,
   Eye,
   EyeOff,
   HelpCircle,
+  ImagePlus,
   Lock,
   LogIn,
   Phone,
   RefreshCw,
+  Trash2,
   User as UserIcon,
   UserPlus,
   X,
@@ -42,6 +45,7 @@ import {
   normalizeEmailKey,
   normalizePhoneKey,
   phoneToAuthEmail,
+  uploadUserAvatar,
 } from '../lib/db';
 import {
   EGYPT_PHONE_ERROR,
@@ -49,6 +53,7 @@ import {
   toLocalEgyptianDisplay,
 } from '../lib/phone';
 import { CROSS_ROLE_DUPLICATE_ERROR_AR, type UserProfile } from '../types';
+import { PermissionPromptModal, type PermissionKind } from './PermissionPromptModal';
 
 interface ClientAuthViewProps {
   firebaseUser: FirebaseUser | null;
@@ -114,6 +119,18 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
   const [forgotConfirm, setForgotConfirm] = useState<ConfirmationResult | null>(null);
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
 
+  // Optional profile photo state (never required to finish registration)
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const [avatarSkippedGoogle, setAvatarSkippedGoogle] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [permissionPrompt, setPermissionPrompt] = useState<{
+    kind: PermissionKind;
+    action: () => void;
+  } | null>(null);
+  const avatarCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const avatarGalleryInputRef = useRef<HTMLInputElement | null>(null);
+
   // Images fallback state
   const [familyErr, setFamilyErr] = useState(false);
   const [bannerErr, setBannerErr] = useState(false);
@@ -147,6 +164,124 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
       }
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (avatarPreviewUrl) {
+        URL.revokeObjectURL(avatarPreviewUrl);
+      }
+    };
+  }, [avatarPreviewUrl]);
+
+  const handleAvatarFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('يرجى اختيار ملف صورة صالح (JPG أو PNG أو WebP).');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setError('حجم الصورة كبير جداً. الحد الأقصى قبل الضغط هو 15 ميجابايت.');
+      return;
+    }
+    setError('');
+    if (avatarPreviewUrl) {
+      URL.revokeObjectURL(avatarPreviewUrl);
+    }
+    setAvatarFile(file);
+    setAvatarPreviewUrl(URL.createObjectURL(file));
+    setAvatarSkippedGoogle(false);
+    setAvatarLoadError(false);
+  };
+
+  const handleRemoveSelectedAvatar = () => {
+    if (avatarPreviewUrl) {
+      URL.revokeObjectURL(avatarPreviewUrl);
+    }
+    setAvatarFile(null);
+    setAvatarPreviewUrl(null);
+    setAvatarSkippedGoogle(true);
+    setAvatarLoadError(false);
+  };
+
+  const displayAvatarUrl =
+    avatarPreviewUrl ||
+    (needsMandatoryPhone && !avatarSkippedGoogle && firebaseUser?.photoURL ? firebaseUser.photoURL : null);
+  const avatarInitial =
+    (fullName.trim() || firebaseUser?.displayName?.trim() || 'ع').charAt(0).toUpperCase() || 'ع';
+
+  const renderOptionalAvatarPicker = () => (
+    <div className="flex items-center gap-3.5 rounded-2xl bg-[#F4F9FF] border border-[#CBE0FF] p-3">
+      <div className="w-16 h-16 rounded-full border-2 border-[#6BB4FF] p-[2px] bg-white shrink-0 shadow-sm">
+        <div className="w-full h-full rounded-full overflow-hidden bg-gradient-to-br from-[#0A7AF0] to-[#0B8F20] flex items-center justify-center">
+          {displayAvatarUrl && !avatarLoadError ? (
+            <img
+              src={displayAvatarUrl}
+              alt="معاينة الصورة الشخصية"
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarLoadError(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <span className="font-display font-extrabold text-white text-xl">
+              {avatarInitial}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="flex-1 min-w-0 space-y-2">
+        <p className="text-xs font-extrabold text-[#073486]">
+          صورة شخصية <span className="font-bold text-[#5C7AA3]">(اختيارية)</span>
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={busy}
+            data-testid="register-avatar-camera-btn"
+            onClick={() =>
+              setPermissionPrompt({
+                kind: 'camera',
+                action: () => avatarCameraInputRef.current?.click(),
+              })
+            }
+            className="min-h-[34px] px-2.5 rounded-full bg-white border border-[#6BB4FF] text-[#073486] text-[11px] font-bold inline-flex items-center gap-1 hover:bg-[#EAF3FF] cursor-pointer disabled:opacity-60"
+          >
+            <Camera className="w-3.5 h-3.5 text-[#0060DF]" />
+            الكاميرا
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            data-testid="register-avatar-gallery-btn"
+            onClick={() =>
+              setPermissionPrompt({
+                kind: 'files',
+                action: () => avatarGalleryInputRef.current?.click(),
+              })
+            }
+            className="min-h-[34px] px-2.5 rounded-full bg-white border border-[#6BB4FF] text-[#073486] text-[11px] font-bold inline-flex items-center gap-1 hover:bg-[#EAF3FF] cursor-pointer disabled:opacity-60"
+          >
+            <ImagePlus className="w-3.5 h-3.5 text-[#0060DF]" />
+            المعرض
+          </button>
+          {displayAvatarUrl && (
+            <button
+              type="button"
+              disabled={busy}
+              data-testid="register-avatar-remove-btn"
+              onClick={handleRemoveSelectedAvatar}
+              className="min-h-[34px] px-2.5 rounded-full bg-[#FFF1F2] border border-[#F4B4BB] text-[#9F1239] text-[11px] font-bold inline-flex items-center gap-1 hover:bg-[#FFE4E6] cursor-pointer disabled:opacity-60"
+            >
+              <Trash2 className="w-3 h-3" />
+              إزالة
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -213,9 +348,18 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
       const authEmail = phoneToAuthEmail(validPhone);
       const cred = await createUserWithEmailAndPassword(auth, authEmail, password);
       await updateProfile(cred.user, { displayName: fullName.trim() });
+      let uploadedPhotoUrl: string | undefined;
+      if (avatarFile) {
+        try {
+          uploadedPhotoUrl = await uploadUserAvatar(cred.user.uid, avatarFile);
+        } catch (photoErr) {
+          console.warn('Optional avatar upload skipped during registration:', photoErr);
+        }
+      }
       const profile = await completeUserRegistration({
         displayName: fullName.trim(),
         phone: validPhone,
+        photoUrl: uploadedPhotoUrl,
         primaryRole: 'client',
         governorate: gov,
         city,
@@ -295,10 +439,23 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
         );
         return;
       }
+      let resolvedPhotoUrl: string | undefined;
+      if (avatarFile) {
+        try {
+          resolvedPhotoUrl = await uploadUserAvatar(firebaseUser.uid, avatarFile);
+        } catch (photoErr) {
+          console.warn('Optional avatar upload skipped during Google completion:', photoErr);
+        }
+      } else if (avatarSkippedGoogle) {
+        resolvedPhotoUrl = '';
+      } else if (firebaseUser.photoURL && firebaseUser.photoURL.startsWith('https://') && firebaseUser.photoURL.length <= 600) {
+        resolvedPhotoUrl = firebaseUser.photoURL;
+      }
       const profile = await completeUserRegistration({
         displayName: cleanName,
         phone: validPhone,
         email: firebaseUser.email || undefined,
+        photoUrl: resolvedPhotoUrl,
         primaryRole: existingProfile?.primaryRole || 'client',
         governorate: gov,
         city,
@@ -517,6 +674,8 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
               </p>
             </div>
 
+            {renderOptionalAvatarPicker()}
+
             <div className="relative flex items-center rounded-full border-2 border-[#6BB4FF] bg-white px-4 min-h-[50px]">
               <UserIcon className="w-5 h-5 text-[#0060DF] shrink-0 ml-2.5" />
               <input
@@ -650,6 +809,9 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
               </form>
             ) : (
               <form onSubmit={handleRegisterSubmit} className="space-y-3">
+                {/* Optional Profile Photo */}
+                {renderOptionalAvatarPicker()}
+
                 {/* Full Name */}
                 <div className="relative flex items-center rounded-full border-2 border-[#6BB4FF] bg-white/95 px-4 min-h-[50px] gap-2 shadow-sm">
                   <UserIcon className="w-5 h-5 text-[#0060DF] shrink-0" />
@@ -921,6 +1083,34 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Hidden Avatar Inputs (triggered only after user confirms permission prompt) */}
+      <input
+        ref={avatarCameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="user"
+        className="hidden"
+        onChange={handleAvatarFileSelected}
+      />
+      <input
+        ref={avatarGalleryInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleAvatarFileSelected}
+      />
+
+      {/* On-Demand Permission Prompt Modal */}
+      <PermissionPromptModal
+        kind={permissionPrompt?.kind ?? null}
+        onConfirm={() => {
+          const action = permissionPrompt?.action;
+          setPermissionPrompt(null);
+          action?.();
+        }}
+        onCancel={() => setPermissionPrompt(null)}
+      />
     </div>
   );
 };
