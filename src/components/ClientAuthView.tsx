@@ -23,7 +23,13 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { auth, formatFirestoreErrorAr } from '../lib/firebase';
+import {
+  ADMIN_EMAIL,
+  auth,
+  formatFirestoreErrorAr,
+  isAdminLoginIdentifier,
+  resolveLoginAuthTarget,
+} from '../lib/firebase';
 import {
   formatGoogleAuthErrorAr,
   signInWithGoogleUnified,
@@ -146,9 +152,9 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
     e.preventDefault();
     setError('');
     setNotice('');
-    const validPhone = normalizeEgyptianMobile(phoneInput);
-    if (!validPhone) {
-      setError(EGYPT_PHONE_ERROR);
+    const target = resolveLoginAuthTarget(phoneInput);
+    if (!target) {
+      setError('يرجى إدخال رقم موبايل مصري صحيح (11 رقماً) أو البريد الإلكتروني للإدارة.');
       return;
     }
     if (!password || password.length < 6) {
@@ -157,16 +163,17 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
     }
     setBusy(true);
     try {
-      const authEmail = phoneToAuthEmail(validPhone);
-      await signInWithEmailAndPassword(auth, authEmail, password);
-      const conflict = await checkCrossRoleAccountConflict({
-        phoneKey: normalizePhoneKey(validPhone),
-        intendedRole: 'client',
-        currentUid: auth.currentUser?.uid,
-      });
-      if (conflict.conflict && conflict.reason === 'other_role') {
-        await signOutUnified();
-        setError(CROSS_ROLE_DUPLICATE_ERROR_AR);
+      await signInWithEmailAndPassword(auth, target.authEmail, password);
+      if (!target.isAdminIdentifier && target.phone) {
+        const conflict = await checkCrossRoleAccountConflict({
+          phoneKey: normalizePhoneKey(target.phone),
+          intendedRole: 'client',
+          currentUid: auth.currentUser?.uid,
+        });
+        if (conflict.conflict && conflict.reason === 'other_role') {
+          await signOutUnified();
+          setError(CROSS_ROLE_DUPLICATE_ERROR_AR);
+        }
       }
     } catch (err) {
       setError(formatFirestoreErrorAr(err));
@@ -186,6 +193,10 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
     const validPhone = normalizeEgyptianMobile(phoneInput);
     if (!validPhone) {
       setError(EGYPT_PHONE_ERROR);
+      return;
+    }
+    if (isAdminLoginIdentifier(validPhone)) {
+      setError(CROSS_ROLE_DUPLICATE_ERROR_AR);
       return;
     }
     if (password.length < 6) {
@@ -261,6 +272,10 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
     const validPhone = normalizeEgyptianMobile(phoneInput);
     if (!validPhone) {
       setError(EGYPT_PHONE_ERROR);
+      return;
+    }
+    if (isAdminLoginIdentifier(validPhone) && firebaseUser.email?.toLowerCase() !== ADMIN_EMAIL) {
+      setError(CROSS_ROLE_DUPLICATE_ERROR_AR);
       return;
     }
 
@@ -587,14 +602,16 @@ export const ClientAuthView: React.FC<ClientAuthViewProps> = ({
                 <div className="relative flex items-center rounded-full border-2 border-[#6BB4FF] bg-white/95 px-4 min-h-[54px] gap-2 shadow-sm focus-within:border-[#0059D6] focus-within:ring-2 focus-within:ring-[#0059D6]/20">
                   <Phone className="w-5 h-5 text-[#0060DF] shrink-0" />
                   <input
-                    type="tel"
+                    type="text"
                     dir="ltr"
                     required
-                    inputMode="tel"
+                    inputMode="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
                     value={phoneInput}
                     onChange={(e) => setPhoneInput(e.target.value)}
-                    placeholder="01012345678"
-                    aria-label="رقم الهاتف"
+                    placeholder="رقم الهاتف أو البريد الإلكتروني"
+                    aria-label="رقم الهاتف أو البريد الإلكتروني"
                     className="flex-1 bg-transparent text-[#08245B] font-mono-tabular font-bold text-base text-right placeholder:text-[#7E92AE] placeholder:font-body focus:outline-none min-w-0"
                   />
                 </div>

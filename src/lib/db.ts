@@ -19,6 +19,7 @@ import {
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   ADMIN_EMAIL,
+  ADMIN_PHONE,
   auth,
   db,
   handleFirestoreError,
@@ -1522,7 +1523,184 @@ export async function adminSetUserAccountStatus(
   }
 }
 
+export async function ensureSuperAdminRecord(fbUser: {
+  uid: string;
+  email?: string | null;
+  displayName?: string | null;
+  emailVerified?: boolean;
+}): Promise<void> {
+  if (
+    !fbUser.uid ||
+    !fbUser.email ||
+    fbUser.email.trim().toLowerCase() !== ADMIN_EMAIL ||
+    !fbUser.emailVerified
+  ) {
+    return;
+  }
+
+  // 1. Ensure /admins/{uid} exists with explicit role: 'super_admin' (idempotent, no duplicates)
+  const adminRef = doc(db, 'admins', fbUser.uid);
+  const adminSnap = await getDoc(adminRef);
+  if (!adminSnap.exists()) {
+    await setDoc(adminRef, {
+      uid: fbUser.uid,
+      email: ADMIN_EMAIL,
+      role: 'super_admin',
+      createdAt: serverTimestamp(),
+    });
+  } else {
+    const adminData = adminSnap.data() as { role?: string; email?: string };
+    if (adminData.role !== 'super_admin' || adminData.email !== ADMIN_EMAIL) {
+      await updateDoc(adminRef, {
+        role: 'super_admin',
+        email: ADMIN_EMAIL,
+      });
+    }
+  }
+
+  // 2. Ensure /users/{uid} admin profile exists and links phone + email cleanly
+  const userRef = doc(db, 'users', fbUser.uid);
+  const userSnap = await getDoc(userRef);
+  const phoneKey = normalizePhoneKey(ADMIN_PHONE);
+  const emailKey = normalizeEmailKey(ADMIN_EMAIL);
+
+  if (!userSnap.exists()) {
+    const userCode = await allocateNextNumber('nextUserCode');
+    const displayName = (fbUser.displayName || '').trim().slice(0, 100) || 'الإدارة الرئيسية - بسهولة';
+    const batch = writeBatch(db);
+    batch.set(userRef, {
+      uid: fbUser.uid,
+      userCode,
+      displayName,
+      phone: ADMIN_PHONE,
+      email: ADMIN_EMAIL,
+      primaryRole: 'admin',
+      hasProviderAccount: false,
+      hasPartsShopAccount: false,
+      governorate: 'مصر',
+      city: 'GPS',
+      district: 'GPS',
+      accountStatus: 'active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'userCodes', String(userCode)), {
+      userId: fbUser.uid,
+      userCode,
+      displayName,
+      primaryRole: 'admin',
+      hasProviderAccount: false,
+      hasPartsShopAccount: false,
+      governorate: 'مصر',
+      city: 'GPS',
+      district: 'GPS',
+      accountStatus: 'active',
+      updatedAt: serverTimestamp(),
+    });
+    const phoneRef = doc(db, 'phoneIndex', phoneKey);
+    const phoneSnap = await getDoc(phoneRef);
+    if (!phoneSnap.exists()) {
+      batch.set(phoneRef, {
+        uid: fbUser.uid,
+        role: 'admin',
+        createdAt: serverTimestamp(),
+      });
+    }
+    if (emailKey) {
+      const emailRef = doc(db, 'emailIndex', emailKey);
+      const emailSnap = await getDoc(emailRef);
+      if (!emailSnap.exists()) {
+        batch.set(emailRef, {
+          uid: fbUser.uid,
+          role: 'admin',
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
+    return;
+  }
+
+  const existingUser = userSnap.data() as UserProfile;
+  const needsUpdate =
+    existingUser.primaryRole !== 'admin' ||
+    existingUser.accountStatus !== 'active' ||
+    !existingUser.phone ||
+    existingUser.email?.toLowerCase() !== ADMIN_EMAIL;
+
+  if (needsUpdate) {
+    const batch = writeBatch(db);
+    batch.update(userRef, {
+      primaryRole: 'admin',
+      accountStatus: 'active',
+      phone: existingUser.phone || ADMIN_PHONE,
+      email: ADMIN_EMAIL,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'userCodes', String(existingUser.userCode)), {
+      primaryRole: 'admin',
+      accountStatus: 'active',
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  }
+}
+
+export async function adminUpdateUserAccount(
+  user: UserProfile,
+  updates: {
+    displayName: string;
+    phone: string;
+    accountStatus: AccountStatus;
+    governorate?: string;
+    city?: string;
+    district?: string;
+  },
+): Promise<void> {
+  const cleanName = updates.displayName.trim().slice(0, 100);
+  if (cleanName.length < 2) {
+    throw new Error('يرجى إدخال اسم صالح (حرفان على الأقل).');
+  }
+  const cleanPhone = normalizeEgyptianMobile(updates.phone);
+  if (!cleanPhone) {
+    throw new Error(EGYPT_PHONE_ERROR);
+  }
+  if (user.email?.toLowerCase() === ADMIN_EMAIL && updates.accountStatus !== 'active') {
+    throw new Error('لا يمكن إيقاف أو حظر حساب الإدارة الرئيسي (Super Admin).');
+  }
+  const gov = (updates.governorate ?? user.governorate).trim().slice(0, 60) || 'مصر';
+  const city = (updates.city ?? user.city).trim().slice(0, 60) || 'GPS';
+  const district = (updates.district ?? user.district).trim().slice(0, 80) || 'GPS';
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', user.uid), {
+    displayName: cleanName,
+    phone: cleanPhone,
+    accountStatus: updates.accountStatus,
+    governorate: gov,
+    city,
+    district,
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'userCodes', String(user.userCode)), {
+    displayName: cleanName,
+    accountStatus: updates.accountStatus,
+    governorate: gov,
+    city,
+    district,
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
+  }
+}
+
 export async function adminDeleteUserRecord(user: UserProfile): Promise<void> {
+  if (user.email?.toLowerCase() === ADMIN_EMAIL) {
+    throw new Error('لا يمكن حذف حساب الإدارة الرئيسي (Super Admin).');
+  }
   const batch = writeBatch(db);
   batch.delete(doc(db, 'users', user.uid));
   batch.delete(doc(db, 'userCodes', String(user.userCode)));
@@ -1654,6 +1832,9 @@ export async function adminBroadcastNotifications(input: {
 }
 
 export async function adminSetAdminAccess(user: UserProfile, grant: boolean): Promise<void> {
+  if (!grant && user.email?.toLowerCase() === ADMIN_EMAIL) {
+    throw new Error('لا يمكن سحب صلاحيات حساب الإدارة الرئيسي (Super Admin).');
+  }
   const batch = writeBatch(db);
   const adminRef = doc(db, 'admins', user.uid);
   const nextRole: UserRole = grant
@@ -1666,6 +1847,7 @@ export async function adminSetAdminAccess(user: UserProfile, grant: boolean): Pr
   if (grant) {
     const adminDoc: Record<string, unknown> = {
       uid: user.uid,
+      role: user.email?.toLowerCase() === ADMIN_EMAIL ? 'super_admin' : 'admin',
       createdAt: serverTimestamp(),
     };
     if (user.email) adminDoc.email = user.email.slice(0, 160);

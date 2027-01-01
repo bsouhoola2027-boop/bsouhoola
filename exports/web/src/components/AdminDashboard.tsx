@@ -25,6 +25,7 @@ import {
   Clock,
   Megaphone,
   MessageSquare,
+  Pencil,
   Plus,
   Receipt,
   Send,
@@ -58,12 +59,13 @@ import {
   adminUpdateFeeStatus,
   adminUpdateOrderStatus,
   adminUpdatePlatformSettings,
+  adminUpdateUserAccount,
   adminUpsertAd,
   adminUpsertService,
   uploadAdImage,
   uploadServiceImage,
 } from '../lib/db';
-import { auth, db, formatFirestoreErrorAr } from '../lib/firebase';
+import { ADMIN_EMAIL, auth, db, formatFirestoreErrorAr } from '../lib/firebase';
 import { EGYPT_PHONE_ERROR, normalizeEgyptianMobile, toLocalEgyptianDisplay } from '../lib/phone';
 import { CodeSearchBox } from './CodeSearchBox';
 import {
@@ -73,6 +75,8 @@ import {
   PROVIDER_STATUS_LABELS_AR,
   ROLE_LABELS_AR,
   TICKET_STATUS_LABELS_AR,
+  type AccountStatus,
+  type AdminRecord,
   type Advertisement,
   type AppNotification,
   type OrderResponse,
@@ -134,7 +138,7 @@ const formatAdminLocation = (gov: string, city: string, district: string): strin
   return `${gov} – ${city} – ${district}`;
 };
 
-export const AdminDashboard: React.FC = () => {
+export const AdminDashboard: React.FC<{ isSuperAdmin?: boolean }> = ({ isSuperAdmin = true }) => {
   const [section, setSection] = useState<AdminSection>('new_orders');
   const [orders, setOrders] = useState<ServiceOrder[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -146,7 +150,7 @@ export const AdminDashboard: React.FC = () => {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [ads, setAds] = useState<Advertisement[]>([]);
-  const [adminRecords, setAdminRecords] = useState<{ uid: string; email?: string }[]>([]);
+  const [adminRecords, setAdminRecords] = useState<AdminRecord[]>([]);
   const [settings, setSettings] = useState<PlatformSettings>({
     providerFeeEgp: 10,
     currency: 'EGP',
@@ -198,6 +202,15 @@ export const AdminDashboard: React.FC = () => {
 
   // Confirm delete modal
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserProfile | null>(null);
+
+  // Edit user modal
+  const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editStatus, setEditStatus] = useState<AccountStatus>('active');
+  const [editGov, setEditGov] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [editDistrict, setEditDistrict] = useState('');
 
   // Live order monitoring modal (oversight + emergency admin status/delete controls)
   const [selectedOrder, setSelectedOrder] = useState<ServiceOrder | null>(null);
@@ -275,8 +288,8 @@ export const AdminDashboard: React.FC = () => {
       (snap) =>
         setAdminRecords(
           snap.docs.map((d) => {
-            const data = d.data() as { uid?: string; email?: string };
-            return { uid: data.uid || d.id, email: data.email };
+            const data = d.data() as { uid?: string; email?: string; role?: 'super_admin' | 'admin' };
+            return { uid: data.uid || d.id, email: data.email, role: data.role };
           }),
         ),
       (e) => console.warn('Admin list listener:', e),
@@ -509,9 +522,37 @@ export const AdminDashboard: React.FC = () => {
     }
     await runAction(
       () => adminSetAdminAccess(target, true),
-      `تم منح صلاحية الإدارة الكاملة للحساب ${target.displayName} (كود ${target.userCode}).`,
+      `تم منح صلاحية الإدارة للحساب ${target.displayName} (كود ${target.userCode}).`,
     );
     setPromoteQuery('');
+  };
+
+  const openEditUser = (u: UserProfile) => {
+    setEditingUser(u);
+    setEditName(u.displayName);
+    setEditPhone(toLocalEgyptianDisplay(u.phone));
+    setEditStatus(u.accountStatus);
+    setEditGov(u.governorate);
+    setEditCity(u.city);
+    setEditDistrict(u.district);
+  };
+
+  const handleSaveEditedUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    await runAction(
+      () =>
+        adminUpdateUserAccount(editingUser, {
+          displayName: editName,
+          phone: editPhone,
+          accountStatus: editStatus,
+          governorate: editGov,
+          city: editCity,
+          district: editDistrict,
+        }),
+      `تم تحديث بيانات حساب ${editName.trim()} بنجاح.`,
+    );
+    setEditingUser(null);
   };
 
   const handleSaveService = async (e: React.FormEvent) => {
@@ -1033,6 +1074,14 @@ export const AdminDashboard: React.FC = () => {
                       )}
                       <button
                         type="button"
+                        onClick={() => openEditUser(u)}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-[#EAF3FF] text-[#073486] border border-[#B6D5FA] text-xs font-bold cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        تعديل
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setConfirmDeleteUser(u)}
                         className="min-h-[38px] px-3.5 rounded-xl bg-[#FDF2F2] text-[#8B2626] border border-[#E6B8B8] text-xs font-bold cursor-pointer inline-flex items-center gap-1"
                       >
@@ -1307,45 +1356,62 @@ export const AdminDashboard: React.FC = () => {
               <h2 className="font-display text-xl font-bold text-[#1D1F21]">
                 إدارة صلاحيات المديرين (Super Admin)
               </h2>
-              <form onSubmit={handleGrantAdminByQuery} className="bg-[#FDFBF7] border border-[#D5CFC4] rounded-2xl p-5 space-y-3">
-                <p className="text-xs text-[#50514E] leading-relaxed">
-                  لأمان كامل، لا تُحفظ أي كلمات مرور داخل الكود أو قاعدة البيانات. بعد إنشاء الحساب في Firebase Authentication وتسجيله في التطبيق، يمكنك منحه صلاحية الإدارة الكاملة هنا عبر كود المستخدم أو رقم الهاتف أو البريد.
-                </p>
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <input
-                    type="text"
-                    required
-                    value={promoteQuery}
-                    onChange={(e) => setPromoteQuery(e.target.value)}
-                    placeholder="كود المستخدم أو رقم الهاتف أو البريد الإلكتروني المسجل"
-                    className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[#FAF6EE] border border-[#D0CCC4] text-sm"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="min-h-[44px] px-6 rounded-xl bg-[#2A2D2F] text-[#FAF6EE] text-xs font-bold cursor-pointer shrink-0 disabled:opacity-60"
-                  >
-                    منح صلاحية الإدارة
-                  </button>
+              {isSuperAdmin ? (
+                <form onSubmit={handleGrantAdminByQuery} className="bg-[#FDFBF7] border border-[#D5CFC4] rounded-2xl p-5 space-y-3">
+                  <p className="text-xs text-[#50514E] leading-relaxed">
+                    لأمان كامل، لا تُحفظ أي كلمات مرور داخل الكود أو قاعدة البيانات. حساب الإدارة الرئيسي محمي برتبة <strong>super_admin</strong>، ولا يمكن منح أو سحب صلاحيات مديرين آخرين إلا من قِبل الإدارة الرئيسية فقط.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={promoteQuery}
+                      onChange={(e) => setPromoteQuery(e.target.value)}
+                      placeholder="كود المستخدم أو رقم الهاتف أو البريد الإلكتروني المسجل"
+                      className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[#FAF6EE] border border-[#D0CCC4] text-sm"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="min-h-[44px] px-6 rounded-xl bg-[#2A2D2F] text-[#FAF6EE] text-xs font-bold cursor-pointer shrink-0 disabled:opacity-60"
+                    >
+                      منح صلاحية مدير مفوّض
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="bg-[#FFF8E7] border border-[#E6D096] rounded-2xl p-4 text-xs text-[#7A4B0E]">
+                  إضافة أو سحب صلاحيات المديرين متاح حصرياً لحساب الإدارة الرئيسي (Super Admin).
                 </div>
-              </form>
+              )}
 
               <div className="space-y-2.5">
                 {adminRecords.map((adm) => {
                   const linked = userById.get(adm.uid);
                   const isSelf = auth.currentUser?.uid === adm.uid;
+                  const isRecordSuperAdmin =
+                    adm.role === 'super_admin' ||
+                    adm.email?.toLowerCase() === ADMIN_EMAIL ||
+                    linked?.email?.toLowerCase() === ADMIN_EMAIL;
                   return (
                     <div key={adm.uid} className="bg-[#FDFBF7] border border-[#D5CFC4] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <p className="font-display font-bold text-sm text-[#1D1F21]">
-                          {linked ? `${linked.displayName} (كود ${linked.userCode})` : adm.email || adm.uid}
-                          {isSelf && <span className="text-xs text-[#2F5227] mr-2">(حسابك الحالي)</span>}
+                        <p className="font-display font-bold text-sm text-[#1D1F21] flex flex-wrap items-center gap-2">
+                          <span>{linked ? `${linked.displayName} (كود ${linked.userCode})` : adm.email || adm.uid}</span>
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                            isRecordSuperAdmin
+                              ? 'bg-[#2A2D2F] text-[#FAF6EE]'
+                              : 'bg-[#EAE4D8] text-[#26292B]'
+                          }`}>
+                            {isRecordSuperAdmin ? 'super_admin · الإدارة الرئيسية' : 'admin · مدير مفوّض'}
+                          </span>
+                          {isSelf && <span className="text-xs text-[#2F5227]">(حسابك الحالي)</span>}
                         </p>
                         <p className="text-xs text-[#6E6D68]" dir="ltr">
                           {linked ? `${toLocalEgyptianDisplay(linked.phone)} · ${ROLE_LABELS_AR[linked.primaryRole]}` : adm.uid}
                         </p>
                       </div>
-                      {linked && !isSelf && (
+                      {isSuperAdmin && linked && !isSelf && !isRecordSuperAdmin && (
                         <button
                           type="button"
                           disabled={busy}
@@ -2146,6 +2212,104 @@ export const AdminDashboard: React.FC = () => {
         );
       })()}
 
+      {/* Edit User Account Modal */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-5">
+          <form
+            onSubmit={handleSaveEditedUser}
+            className="bg-[#FDFBF7] border border-[#D5CFC4] rounded-3xl p-6 max-w-md w-full space-y-4 text-right"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-[#1D1F21]">
+                تعديل بيانات الحساب (كود {editingUser.userCode})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="p-1 cursor-pointer text-[#6E6D68]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-[#50514E] mb-1">الاسم</label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#FAF6EE] border border-[#D0CCC4] text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#50514E] mb-1">رقم الهاتف المصري</label>
+                <input
+                  type="tel"
+                  dir="ltr"
+                  required
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#FAF6EE] border border-[#D0CCC4] text-sm font-mono-tabular text-right"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#50514E] mb-1">حالة الحساب</label>
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as AccountStatus)}
+                  disabled={editingUser.email?.toLowerCase() === ADMIN_EMAIL}
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#FAF6EE] border border-[#D0CCC4] text-sm disabled:opacity-60"
+                >
+                  <option value="active">{ACCOUNT_STATUS_LABELS_AR.active}</option>
+                  <option value="suspended">{ACCOUNT_STATUS_LABELS_AR.suspended}</option>
+                  <option value="banned">{ACCOUNT_STATUS_LABELS_AR.banned}</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={editGov}
+                  onChange={(e) => setEditGov(e.target.value)}
+                  placeholder="المحافظة"
+                  className="min-h-[40px] px-2.5 rounded-xl bg-[#FAF6EE] border border-[#D0CCC4] text-xs"
+                />
+                <input
+                  type="text"
+                  value={editCity}
+                  onChange={(e) => setEditCity(e.target.value)}
+                  placeholder="المدينة"
+                  className="min-h-[40px] px-2.5 rounded-xl bg-[#FAF6EE] border border-[#D0CCC4] text-xs"
+                />
+                <input
+                  type="text"
+                  value={editDistrict}
+                  onChange={(e) => setEditDistrict(e.target.value)}
+                  placeholder="المنطقة"
+                  className="min-h-[40px] px-2.5 rounded-xl bg-[#FAF6EE] border border-[#D0CCC4] text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="submit"
+                disabled={busy}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#2A2D2F] text-[#FAF6EE] text-sm font-bold cursor-pointer disabled:opacity-60"
+              >
+                حفظ التعديلات
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#EAE4D8] text-[#26292B] text-sm font-medium cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Confirm Delete User Modal */}
       {confirmDeleteUser && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-5">
@@ -2158,6 +2322,7 @@ export const AdminDashboard: React.FC = () => {
             <div className="flex gap-2.5">
               <button
                 type="button"
+                disabled={busy || confirmDeleteUser.email?.toLowerCase() === ADMIN_EMAIL}
                 onClick={async () => {
                   await runAction(
                     () => adminDeleteUserRecord(confirmDeleteUser),
@@ -2165,7 +2330,7 @@ export const AdminDashboard: React.FC = () => {
                   );
                   setConfirmDeleteUser(null);
                 }}
-                className="flex-1 min-h-[44px] rounded-xl bg-[#8B2626] text-white text-sm font-bold cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl bg-[#8B2626] text-white text-sm font-bold cursor-pointer disabled:opacity-50"
               >
                 تأكيد الحذف
               </button>

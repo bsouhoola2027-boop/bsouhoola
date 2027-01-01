@@ -3,9 +3,53 @@ import { browserLocalPersistence, getAuth, GoogleAuthProvider, setPersistence } 
 import { doc, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  normalizeEgyptianMobile,
+  toInternalPhoneKey,
+  toLocalEgyptianDisplay,
+} from './phone';
 
 export const ADMIN_EMAIL = 'bsouhoola2027@gmail.com';
+export const ADMIN_PHONE = '01060955911';
 export const FIREBASE_CONFIG = firebaseConfig;
+
+export interface ResolvedLoginTarget {
+  authEmail: string;
+  isAdminIdentifier: boolean;
+  phone: string | null;
+}
+
+export function isAdminLoginIdentifier(raw: string): boolean {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return false;
+  if (trimmed === ADMIN_EMAIL) return true;
+  if (trimmed.includes('@')) return false;
+  const localPhone = toLocalEgyptianDisplay(trimmed);
+  return localPhone === ADMIN_PHONE;
+}
+
+/**
+ * Maps a login input (admin email, admin phone, or Egyptian mobile number) to a single
+ * Firebase Authentication email identifier without creating duplicate accounts.
+ */
+export function resolveLoginAuthTarget(raw: string): ResolvedLoginTarget | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (isAdminLoginIdentifier(trimmed)) {
+    return {
+      authEmail: ADMIN_EMAIL,
+      isAdminIdentifier: true,
+      phone: ADMIN_PHONE,
+    };
+  }
+  const validPhone = normalizeEgyptianMobile(trimmed);
+  if (!validPhone) return null;
+  return {
+    authEmail: `p_${toInternalPhoneKey(validPhone)}@bsouhoola.app`,
+    isAdminIdentifier: false,
+    phone: validPhone,
+  };
+}
 
 export const app = initializeApp(firebaseConfig);
 export const db = (() => {
@@ -192,7 +236,7 @@ export function formatFirestoreErrorAr(error: unknown): string {
     return 'رقم الهاتف مسجّل مسبقاً. يرجى تسجيل الدخول أو استخدام استعادة كلمة المرور.';
   }
   if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password') || raw.includes('auth/user-not-found')) {
-    return 'رقم الهاتف أو كلمة المرور غير صحيحة. تأكد من البيانات أو أنشئ حساباً جديداً.';
+    return 'بيانات الدخول (رقم الهاتف أو البريد الإلكتروني) أو كلمة المرور غير صحيحة.';
   }
   if (raw.includes('auth/weak-password')) {
     return 'كلمة المرور ضعيفة. يرجى استخدام 6 أحرف أو أرقام على الأقل.';

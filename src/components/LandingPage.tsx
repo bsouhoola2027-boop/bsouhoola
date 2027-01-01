@@ -310,13 +310,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               fill="#0060DF"
             />
           </svg>
-          <div className="absolute inset-x-0 bottom-2 sm:bottom-2.5 flex items-center justify-center gap-4 text-[11px] sm:text-xs font-medium text-white/90">
+          <div className="absolute inset-x-0 bottom-2 sm:bottom-2.5 flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-[11px] sm:text-xs font-medium text-white/90 px-2">
             <button
               type="button"
               onClick={() => handleSelectRole('parts_shop')}
               className="hover:text-white underline underline-offset-2 cursor-pointer"
             >
               تسجيل محل قطع غيار
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              data-testid="landing-admin-login"
+              onClick={() => handleSelectRole('admin')}
+              className="hover:text-white underline underline-offset-2 cursor-pointer"
+            >
+              دخول الإدارة
             </button>
             <span aria-hidden="true">·</span>
             <span>B.souHoolA – بسهولة</span>

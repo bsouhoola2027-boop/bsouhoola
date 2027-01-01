@@ -23,12 +23,23 @@ service cloud.firestore {
       );
     }
 
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'bsouhoola2027@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+      );
+    }
+
     function isAdmin() {
-      return isSignedIn() && (
-        (
-          request.auth.token.email == 'bsouhoola2027@gmail.com' &&
-          request.auth.token.email_verified == true
-        ) ||
+      return isBootstrappedSuperAdmin() || (
+        isSignedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -87,9 +98,10 @@ service cloud.firestore {
     // ---------------------------------------------------------
     function isValidAdminDoc(data) {
       return data.keys().hasAll(['uid', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'createdAt']) &&
         data.uid is string && data.uid.size() <= 128 &&
         isValidOptString(data, 'email', 160) &&
+        (!('role' in data) || data.role in ['super_admin', 'admin']) &&
         data.createdAt is timestamp;
     }
 
@@ -410,9 +422,25 @@ service cloud.firestore {
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(uid) && isAdmin() && isValidAdminDoc(incoming()) && incoming().createdAt == request.time;
-      allow update: if false;
-      allow delete: if isValidId(uid) && isAdmin();
+      allow create: if isValidId(uid) &&
+        isValidAdminDoc(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        (
+          (isBootstrappedSuperAdmin() && uid == request.auth.uid && incoming().role == 'super_admin') ||
+          (isSuperAdmin() && incoming().role == 'admin')
+        );
+      allow update: if isValidId(uid) &&
+        isValidAdminDoc(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        isBootstrappedSuperAdmin() &&
+        uid == request.auth.uid &&
+        incoming().role == 'super_admin';
+      allow delete: if isValidId(uid) &&
+        isSuperAdmin() &&
+        (!('role' in existing()) || existing().role != 'super_admin') &&
+        (!('email' in existing()) || existing().email != 'bsouhoola2027@gmail.com');
     }
 
     // ---------------------------------------------------------
@@ -513,7 +541,10 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(uid) && isAdmin();
+      allow delete: if isValidId(uid) && isAdmin() &&
+        !(exists(/databases/$(database)/documents/admins/$(uid)) &&
+          get(/databases/$(database)/documents/admins/$(uid)).data.role == 'super_admin') &&
+        (!('email' in existing()) || existing().email != 'bsouhoola2027@gmail.com');
     }
 
     // ---------------------------------------------------------

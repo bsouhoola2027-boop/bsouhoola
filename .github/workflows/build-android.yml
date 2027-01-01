@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: 'Android versionCode (positive integer, e.g. 1)'
+        description: 'Android versionCode (leave empty to auto-use github.run_number)'
         required: false
-        default: '1'
+        default: ''
       version_name:
         description: 'Android versionName (e.g. 1.0.0)'
         required: false
@@ -248,6 +248,10 @@ jobs:
           VER_CODE: ${{ github.event.inputs.version_code || github.run_number }}
           VER_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
         run: |
+          if ! printf '%s' "$VER_CODE" | grep -Eq '^[1-9][0-9]*$'; then
+            echo "::error::Invalid versionCode '$VER_CODE'. Must be a positive integer."
+            exit 1
+          fi
           echo "VER_CODE=$VER_CODE" >> "$GITHUB_ENV"
           echo "VER_NAME=$VER_NAME" >> "$GITHUB_ENV"
           rm -rf app/build/outputs/apk/release app/build/outputs/bundle/release

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import {
   collection,
@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { ADMIN_EMAIL, auth, db } from './lib/firebase';
 import { consumeGoogleRedirectResult, signOutUnified } from './lib/googleAuth';
-import { fetchActiveServices, markNotificationRead } from './lib/db';
+import { ensureSuperAdminRecord, fetchActiveServices, markNotificationRead } from './lib/db';
 import { registerFcmTokenIfSupported } from './lib/fcm';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BrandMark } from './components/BrandMark';
@@ -64,11 +64,16 @@ function AppInner() {
   const [showNotifs, setShowNotifs] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [isAdminDoc, setIsAdminDoc] = useState(false);
+  const [adminRoleLevel, setAdminRoleLevel] = useState<'super_admin' | 'admin' | null>(null);
   const [adminCheckReady, setAdminCheckReady] = useState(false);
   const [externalAuthError, setExternalAuthError] = useState('');
+  const bootstrappedAdminUidRef = useRef<string | null>(null);
 
   const isBootstrappedAdmin =
     Boolean(fbUser?.email && fbUser.email.toLowerCase() === ADMIN_EMAIL && fbUser.emailVerified);
+  const isUnverifiedAdminAccount =
+    Boolean(fbUser?.email && fbUser.email.toLowerCase() === ADMIN_EMAIL && !fbUser.emailVerified);
+  const isSuperAdmin = isBootstrappedAdmin || adminRoleLevel === 'super_admin';
   const isVerifiedAdmin = isBootstrappedAdmin || isAdminDoc;
 
   // Load active services for landing and dashboards
@@ -119,6 +124,8 @@ function AppInner() {
         setShop(null);
         setNotifications([]);
         setIsAdminDoc(false);
+        setAdminRoleLevel(null);
+        bootstrappedAdminUidRef.current = null;
         setAdminCheckReady(true);
         setLoadingProfile(false);
       } else {
@@ -131,22 +138,46 @@ function AppInner() {
   useEffect(() => {
     if (!fbUser) {
       setIsAdminDoc(false);
+      setAdminRoleLevel(null);
       setAdminCheckReady(true);
       return;
     }
     const unsubAdmin = onSnapshot(
       doc(db, 'admins', fbUser.uid),
       (snap) => {
-        setIsAdminDoc(snap.exists());
+        if (snap.exists()) {
+          const data = snap.data() as { role?: 'super_admin' | 'admin' };
+          setIsAdminDoc(true);
+          setAdminRoleLevel(data.role === 'super_admin' ? 'super_admin' : 'admin');
+        } else {
+          setIsAdminDoc(false);
+          setAdminRoleLevel(null);
+        }
         setAdminCheckReady(true);
       },
       () => {
         setIsAdminDoc(false);
+        setAdminRoleLevel(null);
         setAdminCheckReady(true);
       },
     );
     return unsubAdmin;
   }, [fbUser]);
+
+  // Idempotent Super Admin Firestore record bootstrap (strictly for verified ADMIN_EMAIL only)
+  useEffect(() => {
+    if (!fbUser || !adminCheckReady || !isBootstrappedAdmin) return;
+    if (bootstrappedAdminUidRef.current === fbUser.uid) return;
+    bootstrappedAdminUidRef.current = fbUser.uid;
+    void ensureSuperAdminRecord({
+      uid: fbUser.uid,
+      email: fbUser.email,
+      displayName: fbUser.displayName,
+      emailVerified: fbUser.emailVerified,
+    }).catch((err) => {
+      console.warn('Super admin bootstrap check failed:', err);
+    });
+  }, [fbUser, adminCheckReady, isBootstrappedAdmin]);
 
   // Subscribe to user profile, optional provider profile, optional shop profile, and notifications
   useEffect(() => {
@@ -256,6 +287,29 @@ function AppInner() {
           }
         }}
       />
+    );
+  }
+
+  if (isUnverifiedAdminAccount) {
+    return (
+      <div dir="rtl" className="min-h-screen bg-[#FAF6EE] flex items-center justify-center p-5">
+        <div className="max-w-md w-full bg-[#FDFBF7] border border-[#E6D096] rounded-3xl p-7 text-center space-y-4">
+          <Shield className="w-12 h-12 text-[#7A4B0E] mx-auto" />
+          <h1 className="font-display text-xl font-extrabold text-[#1D1F21]">
+            تأكيد بريد الإدارة الرئيسي مطلوب
+          </h1>
+          <p className="text-sm text-[#50514E] leading-relaxed">
+            تم تسجيل الدخول بحساب <strong>{ADMIN_EMAIL}</strong>، ولكن البريد الإلكتروني غير موثّق بعد (Email Verified = false). لحماية لوحة التحكم، يرجى تأكيد البريد الإلكتروني من Firebase Console أو تسجيل الدخول بحساب Google لنفس البريد مرة واحدة ثم إعادة المحاولة.
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="w-full min-h-[46px] rounded-xl bg-[#2A2D2F] text-[#FAF6EE] text-sm font-bold cursor-pointer"
+          >
+            تسجيل الخروج
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -501,7 +555,7 @@ function AppInner() {
 
       {/* Main Content */}
       <main className={`flex-1 w-full mx-auto ${isClientView ? 'max-w-5xl px-0 sm:px-4 pt-0' : 'max-w-7xl px-4 sm:px-6 pt-5'}`}>
-        {activeWorkspace === 'admin' && canUseAdmin && <AdminDashboard />}
+        {activeWorkspace === 'admin' && canUseAdmin && <AdminDashboard isSuperAdmin={isSuperAdmin} />}
 
         {activeWorkspace === 'client' && canUseClient && profile && (
           <ClientDashboard

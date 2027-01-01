@@ -1,7 +1,15 @@
 import type { Timestamp } from 'firebase/firestore';
 
 export type UserRole = 'client' | 'provider' | 'parts_shop' | 'admin';
+export type AdminRoleLevel = 'super_admin' | 'admin';
 export type AccountStatus = 'active' | 'suspended' | 'banned';
+
+export interface AdminRecord {
+  uid: string;
+  email?: string;
+  role?: AdminRoleLevel;
+  createdAt?: Timestamp;
+}
 export type ProviderStatus = 'pending' | 'needs_info' | 'approved' | 'rejected' | 'suspended' | 'banned';
 export type OrderStatus =
   | 'new'

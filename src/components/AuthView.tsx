@@ -23,7 +23,12 @@ import {
   UserPlus,
   Wrench,
 } from 'lucide-react';
-import { auth, formatFirestoreErrorAr } from '../lib/firebase';
+import {
+  auth,
+  formatFirestoreErrorAr,
+  isAdminLoginIdentifier,
+  resolveLoginAuthTarget,
+} from '../lib/firebase';
 import {
   formatGoogleAuthErrorAr,
   signInWithGoogleUnified,
@@ -133,8 +138,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
   onProfileCompleted,
 }) => {
   const isPartsShopFlow = preferredRole === 'parts_shop';
+  const isAdminLoginFlow = preferredRole === 'admin';
   const [role] = useState<UserRole>(isPartsShopFlow ? 'parts_shop' : 'provider');
-  const [mode, setMode] = useState<'login' | 'register'>(firebaseUser ? 'register' : 'login');
+  const [mode, setMode] = useState<'login' | 'register'>(
+    firebaseUser && !isAdminLoginFlow ? 'register' : 'login',
+  );
 
   // Login state
   const [loginPhone, setLoginPhone] = useState('');
@@ -204,7 +212,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
   // Sync mode if Firebase user signs in via Google
   useEffect(() => {
     if (firebaseUser) {
-      setMode('register');
+      if (!isAdminLoginFlow) {
+        setMode('register');
+      }
       if (firebaseUser.displayName && !fullName) {
         setFullName(firebaseUser.displayName);
       }
@@ -212,7 +222,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         setRegPhone(toLocalEgyptianDisplay(firebaseUser.phoneNumber));
       }
     }
-  }, [firebaseUser]);
+  }, [firebaseUser, isAdminLoginFlow]);
 
   // Keep specialtyId aligned with loaded services
   useEffect(() => {
@@ -325,9 +335,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
     e.preventDefault();
     setError('');
     setNotice('');
-    const validPhone = normalizeEgyptianMobile(loginPhone);
-    if (!validPhone) {
-      setError(EGYPT_PHONE_ERROR);
+    const target = resolveLoginAuthTarget(loginPhone);
+    if (!target) {
+      setError('يرجى إدخال رقم موبايل مصري صحيح (11 رقماً) أو البريد الإلكتروني للإدارة.');
       return;
     }
     if (!loginPassword || loginPassword.length < 6) {
@@ -337,15 +347,17 @@ export const AuthView: React.FC<AuthViewProps> = ({
     setBusy(true);
     setBusyLabel('جاري تسجيل الدخول...');
     try {
-      await signInWithEmailAndPassword(auth, phoneToAuthEmail(validPhone), loginPassword);
-      const conflict = await checkCrossRoleAccountConflict({
-        phoneKey: normalizePhoneKey(validPhone),
-        intendedRole: role,
-        currentUid: auth.currentUser?.uid,
-      });
-      if (conflict.conflict && conflict.reason === 'other_role') {
-        await signOutUnified();
-        setError(CROSS_ROLE_DUPLICATE_ERROR_AR);
+      await signInWithEmailAndPassword(auth, target.authEmail, loginPassword);
+      if (!target.isAdminIdentifier && target.phone) {
+        const conflict = await checkCrossRoleAccountConflict({
+          phoneKey: normalizePhoneKey(target.phone),
+          intendedRole: role,
+          currentUid: auth.currentUser?.uid,
+        });
+        if (conflict.conflict && conflict.reason === 'other_role') {
+          await signOutUnified();
+          setError(CROSS_ROLE_DUPLICATE_ERROR_AR);
+        }
       }
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
@@ -355,7 +367,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
         code === 'auth/user-not-found' ||
         code === 'auth/invalid-email'
       ) {
-        setError('رقم الهاتف أو كلمة المرور غير صحيحة. تأكد من البيانات وحاول مرة أخرى.');
+        setError('بيانات الدخول (رقم الهاتف أو البريد الإلكتروني) أو كلمة المرور غير صحيحة.');
       } else {
         setError(formatFirestoreErrorAr(err));
       }
@@ -418,6 +430,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
     const validPhone = normalizeEgyptianMobile(regPhone);
     if (!validPhone) {
       setError(EGYPT_PHONE_ERROR);
+      return;
+    }
+    if (isAdminLoginIdentifier(validPhone)) {
+      setError(CROSS_ROLE_DUPLICATE_ERROR_AR);
       return;
     }
 
@@ -631,7 +647,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
               تسجيل الدخول
             </h1>
             <p className="text-[19px] sm:text-[20px] font-medium text-[#1F407A] mt-1">
-              {isPartsShopFlow ? 'لمحلات قطع الغيار' : 'لمقدمي الخدمة'}
+              {isAdminLoginFlow
+                ? 'لوحة الإدارة الرئيسية'
+                : isPartsShopFlow
+                  ? 'لمحلات قطع الغيار'
+                  : 'لمقدمي الخدمة'}
             </p>
           </div>
 
@@ -656,8 +676,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
             <div className="w-full h-[62px] rounded-full border-[1.5px] border-[#0066E8] bg-white px-5 flex items-center gap-3 shadow-[0_2px_8px_rgba(0,102,232,0.06)] focus-within:ring-2 focus-within:ring-[#0066E8]/25">
               <Smartphone className="w-6 h-6 text-[#0066E8] shrink-0" strokeWidth={2} />
               <input
-                type="tel"
-                inputMode="tel"
+                type="text"
+                inputMode="text"
+                autoCapitalize="none"
+                autoCorrect="off"
                 required
                 dir="rtl"
                 value={loginPhone}
@@ -665,8 +687,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   setLoginPhone(e.target.value);
                   if (error) setError('');
                 }}
-                placeholder="رقم الموبايل (010 / 011 / 012 / 015)"
-                aria-label="رقم الموبايل المصري"
+                placeholder={
+                  isAdminLoginFlow
+                    ? 'رقم هاتف الإدارة أو البريد الإلكتروني'
+                    : 'رقم الموبايل أو البريد الإلكتروني'
+                }
+                aria-label="رقم الموبايل أو البريد الإلكتروني"
                 className="flex-1 min-w-0 bg-transparent text-[#0B2D6E] placeholder:text-[#667891] text-[15px] sm:text-[16px] font-medium outline-none text-right"
               />
             </div>
@@ -734,22 +760,24 @@ export const AuthView: React.FC<AuthViewProps> = ({
               <span>الدخول بحساب Google</span>
             </button>
 
-            {/* Create New Provider Account Button */}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setError('');
-                setNotice('');
-                setMode('register');
-              }}
-              className="w-full h-[54px] rounded-full border-[1.5px] border-[#0066E8] bg-white text-[#142F5E] text-[18px] font-semibold shadow-[0_2px_8px_rgba(0,102,232,0.06)] hover:bg-[#F0F7FF] active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 disabled:opacity-65 cursor-pointer"
-            >
-              <UserPlus className="w-6 h-6 text-[#0066E8] shrink-0" />
-              <span>
-                {isPartsShopFlow ? 'إنشاء حساب محل جديد' : 'إنشاء حساب مقدم خدمة جديد'}
-              </span>
-            </button>
+            {/* Create New Provider Account Button (hidden on admin login mode) */}
+            {!isAdminLoginFlow && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setError('');
+                  setNotice('');
+                  setMode('register');
+                }}
+                className="w-full h-[54px] rounded-full border-[1.5px] border-[#0066E8] bg-white text-[#142F5E] text-[18px] font-semibold shadow-[0_2px_8px_rgba(0,102,232,0.06)] hover:bg-[#F0F7FF] active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 disabled:opacity-65 cursor-pointer"
+              >
+                <UserPlus className="w-6 h-6 text-[#0066E8] shrink-0" />
+                <span>
+                  {isPartsShopFlow ? 'إنشاء حساب محل جديد' : 'إنشاء حساب مقدم خدمة جديد'}
+                </span>
+              </button>
+            )}
           </div>
         </main>
 
